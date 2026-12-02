@@ -18,6 +18,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for workflow in targeting30.yml targeting7.yml targeting90.yml info.yml; do
+          for workflow in targeting30.yml targeting7.yml targeting90.yml info.yml coverage.yml; do
             gh workflow enable "$workflow" || true
           done
+      - name: Heartbeat commit
+        run: |
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > tstamp.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tstamp.txt
+          if ! git diff --cached --quiet; then
+            git commit -m "Keepalive heartbeat [skip ci]"
+            git push
+          fi

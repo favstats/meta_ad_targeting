@@ -16,28 +16,23 @@ bind_rows_chr <- function(...) {
 }
 
 try({
-  
-  if (!(Sys.info()[["effective_user"]] %in% c("fabio", "favstats"))) {
-    remove.packages("arrow")
-  }
-  
-  
+
   outcome <- commandArgs(trailingOnly = TRUE)
-  
+
   sets <- list()
   tf <- outcome[1]
   the_cntry <- outcome[2]
   # here::i_am("wtm_mx.Rproj")
-  
+
   print(outcome)
-  
+
   # setwd("template")
   # getwd()
   source("utils.R")
   # ?get_targeting
   # get_targeting("41459763029", timeframe = "LAST_90_DAYS")
   # debugonce(get_targeting)
-  
+
   library(httr)
   library(httr2)
   library(tidyverse)
@@ -46,27 +41,12 @@ try({
   library(piggyback)
   library(openssl)
   library(jsonlite)
-  
-  
-  
-  
-  Sys.setenv(LIBARROW_MINIMAL = "false")
-  Sys.setenv("NOT_CRAN" = "true")
-  
-  print("##### please install arrow #####")
-  
-  options(
-    HTTPUserAgent =
-      sprintf(
-        "R/%s R (%s)",
-        getRversion(),
-        paste(getRversion(), R.version["platform"], R.version["arch"], R.version["os"])
-      )
-  )
-  if (!(Sys.info()[["effective_user"]] %in% c("fabio", "favstats"))) {
-    install.packages("arrow", repos = "https://packagemanager.rstudio.com/all/__linux__/focal/latest")
-    arrow::install_arrow(verbose = F) # verbose output to debug install errors
+
+  if (!requireNamespace("arrow", quietly = TRUE)) {
+    options(repos = c(CRAN = "https://cloud.r-project.org"))
+    install.packages("arrow")
   }
+  library(arrow)
   # print(arrow::arrow_info())
   # print("##### did you install arrow? #####")
   
@@ -166,69 +146,30 @@ try({
   
   
   try({
-    out <- the_cntry %>%
-      map( ~ {
-        .x %>%
-          paste0(c(
-            "-yesterday",
-            "-last_7_days",
-            "-last_30_days",
-            "-last_90_days"
-          ))
-      }) %>%
-      unlist() %>%
-      .[str_detect(., "last_90_days")] %>%
-      # .[100:120] %>%
-      map_dfr( ~ {
-        the_assets <-
-          httr::GET(
-            paste0(
-              "https://github.com/favstats/meta_ad_reports2/releases/expanded_assets/",
-              .x
-            )
-          )
-        
-        the_assets %>% httr::content() %>%
-          parse_release_assets() %>%
-          filter(filename != "Source code") %>%
-          mutate(release = .x) %>%
-          mutate_all(as.character)
-      })
-    
-    
-    latest <- out  %>%
-      rename(tag = release,
-             file_name = filename) %>%
-      arrange(desc(tag)) %>%
-      separate(
-        tag,
-        into = c("country", "timeframe"),
-        remove = F,
-        sep = "-"
-      ) %>%
-      filter(str_detect(file_name, "rds")) %>%
-      mutate(day  = str_remove(file_name, "\\.rds|\\.zip|\\.parquet") %>% lubridate::ymd()) %>%
-      arrange(desc(day)) %>%
-      group_by(country) %>%
-      slice(1) %>%
-      ungroup()
-    
-    
-    download.file(
-      paste0(
-        "https://github.com/favstats/meta_ad_reports2/releases/download/",
-        the_cntry,
-        "-last_90_days/",
-        latest$file_name
-      ),
-      destfile = "report.rds"
-    )
-    
-    last7 <- readRDS("report.rds") %>%
-      mutate(sources = "report") %>%
-      mutate(party = "unknown")
-    
-    file.remove("report.rds")
+    latest <- list_sharded_release_assets("favstats/meta_ad_reports2", paste0(the_cntry, "-last_90_days")) %>%
+      filter(str_detect(filename, "\\.rds$")) %>%
+      mutate(country = the_cntry, timeframe = "last_90_days", file_name = filename) %>%
+      slice(1)
+
+    if (nrow(latest) > 0) {
+      download.file(
+        paste0(
+          "https://github.com/favstats/meta_ad_reports2/releases/download/",
+          latest$release[1],
+          "/",
+          latest$file_name[1]
+        ),
+        destfile = "report.rds",
+        mode = "wb",
+        quiet = TRUE
+      )
+
+      last7 <- readRDS("report.rds") %>%
+        mutate(sources = "report") %>%
+        mutate(party = "unknown")
+
+      file.remove("report.rds")
+    }
   })
   
   if (!exists("last7")) {
@@ -236,10 +177,14 @@ try({
   }
   
   
-  togetstuff <- last7 %>% select(page_id , contains("amount")) %>% 
-    set_names("page_id", "spend") %>% 
-    mutate(spend = parse_number(spend)) %>% 
-    arrange(desc(spend))
+  togetstuff <- if (nrow(last7) > 0 && "page_id" %in% names(last7)) {
+    last7 %>% select(page_id , contains("amount")) %>% 
+      set_names("page_id", "spend") %>% 
+      mutate(spend = parse_number(spend)) %>% 
+      arrange(desc(spend))
+  } else {
+    tibble(page_id = character(), spend = numeric())
+  }
   
   for (i in seq_along(togetstuff$page_id)) {
     # Get insights for the current page ID
@@ -271,22 +216,26 @@ try({
       }
     } 
   }
-  
-  to_get <- latest %>%
-    filter(day == new_ds) %>%
-    filter(str_detect(timeframe, tf))
+
+  to_get <- if (exists("new_ds") && !is.null(new_ds) && length(new_ds) > 0 && !is.na(new_ds[1])) {
+    list_sharded_release_assets("favstats/meta_ad_reports2", paste0(the_cntry, "-last_", tf, "_days")) %>%
+      filter(str_detect(filename, "\\.rds$"), day == lubridate::ymd(new_ds[1])) %>%
+      mutate(timeframe = paste0("last_", tf, "_days"), file_name = filename)
+  } else {
+    tibble()
+  }
   
   if (nrow(to_get) != 0) {
     download.file(
       paste0(
         "https://github.com/favstats/meta_ad_reports2/releases/download/",
-        the_cntry,
-        "-",
-        to_get$timeframe,
+        to_get$release[1],
         "/",
-        to_get$file_name
+        to_get$file_name[1]
       ),
-      destfile = "report.rds"
+      destfile = "report.rds",
+      mode = "wb",
+      quiet = TRUE
     )
     
     last7 <- readRDS("report.rds") %>%
@@ -310,62 +259,31 @@ try({
   print("################ LATEST TARGETING DATA ################")
   
   try({
-    # latest_elex <- readRDS(paste0("data/election_dat", tf, ".rds"))
-    
-    out <- the_cntry %>%
-      map( ~ {
-        .x %>%
-          paste0(c("-last_7_days", "-last_30_days",
-                   "-last_90_days"))
-      }) %>%
-      unlist() %>%
-      keep( ~ str_detect(.x, tf)) %>%
-      # .[100:120] %>%
-      map_dfr( ~ {
-        the_assets <-
-          httr::GET(
-            paste0(
-              "https://github.com/favstats/meta_ad_targeting/releases/expanded_assets/",
-              .x
-            )
-          )
-        
-        the_assets %>% httr::content() %>%
-          parse_release_assets() %>%
-          filter(filename != "Source code") %>%
-          mutate(release = .x) %>%
-          mutate_all(as.character)
-      })
-    
-    thosearethere <- out %>%
-      rename(tag = release,
-             file_name = filename) %>%
-      arrange(desc(tag)) %>%
-      separate(
-        tag,
-        into = c("cntry", "tframe"),
-        remove = F,
-        sep = "-"
+    thosearethere <- list_sharded_release_assets("favstats/meta_ad_targeting", paste0(the_cntry, "-last_", tf, "_days")) %>%
+      filter(str_detect(filename, "\\.parquet$")) %>%
+      mutate(
+        cntry = the_cntry,
+        tframe = paste0("last_", tf, "_days"),
+        ds = as.character(day),
+        file_name = filename
       ) %>%
-      mutate(ds  = str_remove(file_name, "\\.rds|\\.zip|\\.parquet")) %>%
-      distinct(cntry, ds, tframe) %>%
+      distinct(cntry, ds, tframe, release, file_name) %>%
       drop_na(ds) %>%
       arrange(desc(ds))
     
-    try({
-      latest_elex <-
-        arrow::read_parquet(
-          paste0(
-            "https://github.com/favstats/meta_ad_targeting/releases/download/",
-            the_cntry,
-            "-last_",
-            tf,
-            "_days/",
-            thosearethere$ds[1],
-            ".parquet"
+    if (nrow(thosearethere) > 0) {
+      try({
+        latest_elex <-
+          arrow::read_parquet(
+            paste0(
+              "https://github.com/favstats/meta_ad_targeting/releases/download/",
+              thosearethere$release[1],
+              "/",
+              thosearethere$file_name[1]
+            )
           )
-        )
-    })
+      })
+    }
     
     if (!exists("latest_elex")) {
       latest_elex <- tibble()
@@ -375,7 +293,7 @@ try({
       latest_elex <- latest_elex %>% mutate(ds = "")
     }
     
-    latest_ds <- thosearethere$ds[1]
+    latest_ds <- if (nrow(thosearethere) > 0) thosearethere$ds[1] else NA_character_
     
   })
   
@@ -502,10 +420,16 @@ try({
     
     # if(is.null(fin$error)){
     
-    fin <<-
-      # get_targeting(internal$page_id, timeframe = glue::glue("LAST_{time}_DAYS")) %>%
-      get_page_insights(internal$page_id, timeframe = glue::glue("LAST_{time}_DAYS"), include_info = "targeting_info", iso2c = the_cntry) %>% 
-      mutate(tstamp = tstamp)
+    raw_fin <- get_page_insights(
+      internal$page_id,
+      timeframe = glue::glue("LAST_{time}_DAYS"),
+      include_info = "targeting_info",
+      iso2c = the_cntry
+    )
+    if (is.null(raw_fin)) {
+      return(NULL)
+    }
+    fin <<- raw_fin %>% mutate(tstamp = tstamp)
     
     if (nrow(fin) != 0) {
       if (!dir.exists(glue::glue("targeting/{time}"))) {
@@ -650,83 +574,46 @@ try({
   
   # sources("start.R")
   
-  the_tag <- paste0(the_cntry, "-", "last_", tf, "_days")
   the_date <- new_ds
-  
-  # full_repos
-  
-  # cntry_name
-  
-  # reeeleases <- get_full_release()
-  # releeasee <- get_full_release()
-  
-  # saveRDS(releeasee %>% drop_na(), file = "data/releeasee.rds")
-  releases <- readRDS("data/releases.rds")
-  
+  the_tag <- paste0(the_cntry, "-last_", tf, "_days-", substr(as.character(the_date), 1, 4))
+
   cntry_name <- full_cntry_list %>%
     filter(iso2c == the_cntry) %>%
     pull(country)
-  
-  if(!(the_tag %in% releases$tag_name)){
-    try({
-      pb_release_create_fr(
-        repo = "favstats/meta_ad_targeting",
-        tag = the_tag,
-        body = paste0(
-          "This release includes ",
-          cntry_name , " '", "last_", tf, "_days" , "' Meta ad target audiences."
-        ),
-        releases = releases
-      )    # Sys.sleep(5)
-    })
-  }
-  
-  
+
   file.copy(paste0(current_date, ".parquet"),
             paste0(the_date, ".parquet"),
             overwrite = T)
-  
+
   print(file.exists(paste0(the_date, ".parquet")))
-  
-  
-  if("no_data" %in% names(election_dat)){
+
+  if ("no_data" %in% names(election_dat)) {
     election_dat <- election_dat %>% filter(is.na(no_data))
   }
-  
-  
-  if(!(identical(latest_elex, election_dat))){
-    
+
+  if (!(identical(latest_elex, election_dat))) {
     print("################ UPLOAD FILE ################")
-    
-    try({
-      # print(paste0(the_date, ".rds"))
-      # print(the_tag)
-      # debugonce(pb_upload_file_fr)
-      rsd <- pb_upload_file_fr(
-        paste0(the_date, ".parquet"),
-        repo = "favstats/meta_ad_targeting",
-        tag = the_tag,
-        releases = releases
-      )
-      
-      try({
-        the_status_code <- httr::status_code(rsd)
-      })
-      # pb_upload_file_fr(paste0(the_date, ".zip"), repo = "favstats/meta_ad_reports", tag = the_tag, releases = full_repos)
-      
-    })
-    
+
+    rsd <- ensure_and_upload_release_asset(
+      file_path = paste0(the_date, ".parquet"),
+      repo = "favstats/meta_ad_targeting",
+      tag = the_tag,
+      body = paste0(
+        "This release includes ",
+        cntry_name, " 'last_", tf, "_days' (", substr(as.character(the_date), 1, 4), ") Meta ad target audiences."
+      ),
+      overwrite = TRUE
+    )
+    the_status_code <- httr::status_code(rsd)
+
     print(paste0("################ UPLOADED FILE ################: ", the_cntry))
-    
-    
   } else {
     print("File is identical, will not be uploaded")
+    the_status_code <- 200L
   }
-  
-  file.remove(paste0(the_date, ".parquet"))
-  
-  
+
   gc()
+  suppressWarnings(file.remove(paste0(the_date, ".parquet")))
   
   # }
   # # .[1:7] %>%
@@ -755,6 +642,12 @@ try({
 })
 
 
+if (!exists("election_dat")) election_dat <- tibble()
+if (!exists("togetstuff")) togetstuff <- tibble(page_id = character(), spend = numeric())
+if (!exists("report_matched")) report_matched <- FALSE
+if (!exists("new_ds")) new_ds <- NA_character_
+if (!exists("latest_ds")) latest_ds <- "2023-01-01"
+
 if(!exists("new_elex")){
   new_elex <- tibble()
 } else {
@@ -764,15 +657,12 @@ if(!exists("new_elex")){
 }
 
 if(!exists("the_rows_to_be_checked")){
-  the_rows_to_be_checked <- tibble()
+  the_rows_to_be_checked <- 0L
 } 
 
 if(!exists("the_status_code")){
-  the_status_code <- "no status code"
+  the_status_code <- NA_integer_
 } 
-
-
-
 
 # Telegram bot setup
 TELEGRAM_BOT_ID <- Sys.getenv("TELEGRAM_BOT_ID")
@@ -783,25 +673,36 @@ log_final_statistics <- function(stage, tf, cntry, new_ds, latest_ds,
                                  the_rows_to_be_checked, election_dat, new_elex,
                                  pushed_successfully, togetstuff, report_matched) {
   # Check if ds was already present
-  ds_present <- ifelse(new_ds == latest_ds, "Yes", "No")
+  ds_present <- ifelse(identical(as.character(new_ds), as.character(latest_ds)), "Yes", "No")
   
   # Calculate statistics
-  total_rows <- length(unique(election_dat$page_id))
-  new_rows <- length(unique(new_elex$page_id))
-  lag_days <- as.numeric(Sys.Date() - lubridate::ymd(new_ds))
+  total_rows <- if ("page_id" %in% names(election_dat)) length(unique(election_dat$page_id)) else 0L
+  new_rows <- if ("page_id" %in% names(new_elex)) length(unique(new_elex$page_id)) else 0L
+  lag_days <- suppressWarnings(as.numeric(Sys.Date() - lubridate::ymd(new_ds)))
   
   # Spending coverage statistics
-  page_ids_in_togetstuff <- sum(togetstuff$page_id %in% election_dat$page_id)
-  total_spend_in_togetstuff <- sum(togetstuff$spend, na.rm = TRUE)
-  election_dat <- distinct(election_dat, page_id, .keep_all = T)
-  covered_spend <- sum(election_dat$amount_spent[election_dat$page_id %in% togetstuff$page_id], na.rm = TRUE)
+  page_ids_in_togetstuff <- if ("page_id" %in% names(election_dat) && nrow(togetstuff) > 0) {
+    sum(togetstuff$page_id %in% election_dat$page_id)
+  } else {
+    0L
+  }
+  total_spend_in_togetstuff <- if ("spend" %in% names(togetstuff)) sum(togetstuff$spend, na.rm = TRUE) else 0
+  if ("page_id" %in% names(election_dat)) {
+    election_dat <- distinct(election_dat, page_id, .keep_all = TRUE)
+  }
+  covered_spend <- if (all(c("page_id", "amount_spent") %in% names(election_dat)) && nrow(togetstuff) > 0) {
+    amount_spent_num <- suppressWarnings(readr::parse_number(as.character(election_dat$amount_spent)))
+    sum(amount_spent_num[election_dat$page_id %in% togetstuff$page_id], na.rm = TRUE)
+  } else {
+    0
+  }
   
-  spend_coverage_pct <- round((covered_spend / total_spend_in_togetstuff) * 100)
+  spend_coverage_pct <- if (total_spend_in_togetstuff > 0) round((covered_spend / total_spend_in_togetstuff) * 100) else 0
   coverage_status <- ifelse(spend_coverage_pct == 100, "✅", "❌")
   
   # Check GitHub push status
-  push_status <- ifelse(pushed_successfully, "✅ Yes", "❌ No")
-  report_status <- ifelse(report_matched, "✅ Yes", "❌ No")
+  push_status <- ifelse(isTRUE(pushed_successfully %in% c(200L, 201L, TRUE)), "✅ Yes", "❌ No")
+  report_status <- ifelse(isTRUE(report_matched), "✅ Yes", "❌ No")
   
   # Construct details message
   details <- glue::glue(
@@ -815,28 +716,30 @@ log_final_statistics <- function(stage, tf, cntry, new_ds, latest_ds,
     "   \t\t🚀 *GitHub Push Successful:* {push_status}\n",
     "   \t\t😎 *Report Matched:* {report_status}\n",
     "   \t\t🔍 *Page IDs Present (of Report):* {page_ids_in_togetstuff}/{nrow(togetstuff)}\n",
-    "   \t\t💰 *Spending Coverage:* {covered_spend}/{total_spend_in_togetstuff} ({spend_coverage_pct}% {coverage_status})",
+    "   \t\t💰 *Spending Coverage:* {covered_spend}/{total_spend_in_togetstuff} ({spend_coverage_pct}% {coverage_status})\n",
     "   \t\t💰 *Source:* meta_ad_targeting"
-    
   )
   
   # Construct the full message
-  the_message <- glue::glue(
+  the_message <- as.character(glue::glue(
     "🔹 *{stage}* 🔹\n",
     "🌍 *Country:* {cntry} {tf}\n",
     "⏳ *Timeframe:* {tf}\n",
     "🕒 *Time:* {Sys.time()}\n",
     "{details}"
-  )
+  ))
   
   print(the_message)
   
-  # Send the message to Telegram
-  url <- paste0("https://api.telegram.org/bot", Sys.getenv("TELEGRAM_BOT_ID"), "/sendMessage")
-  out <<- httr::POST(url, body = list(chat_id = Sys.getenv("TELEGRAM_GROUP_ID"), text = the_message, parse_mode = "Markdown"), encode = "form")
-  if (httr::http_error(out)) {
-    print(httr::content(out))
-    print(httr::headers(out))
+  bot_id <- Sys.getenv("TELEGRAM_BOT_ID")
+  group_id <- Sys.getenv("TELEGRAM_GROUP_ID")
+  if (nzchar(bot_id) && nzchar(group_id) && length(the_message) == 1 && nzchar(the_message)) {
+    url <- paste0("https://api.telegram.org/bot", bot_id, "/sendMessage")
+    out <<- httr::POST(url, body = list(chat_id = group_id, text = the_message, parse_mode = "Markdown"), encode = "form")
+    if (httr::http_error(out)) {
+      print(httr::content(out))
+      print(httr::headers(out))
+    }
   }
 }
 

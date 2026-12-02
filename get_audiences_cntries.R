@@ -94,62 +94,31 @@ try({
     print("################ LATEST TARGETING DATA ################")
     
     try({
-      # latest_elex <- readRDS(paste0("data/election_dat", tf, ".rds"))
-      
-      out <- sets$cntry %>%
-        map( ~ {
-          .x %>%
-            paste0(c("-last_7_days", "-last_30_days",
-                     "-last_90_days"))
-        }) %>%
-        unlist() %>%
-        keep( ~ str_detect(.x, tf)) %>%
-        # .[100:120] %>%
-        map_dfr( ~ {
-          the_assets <-
-            httr::GET(
-              paste0(
-                "https://github.com/favstats/meta_ad_targeting/releases/expanded_assets/",
-                .x
-              )
-            )
-          
-          the_assets %>% httr::content() %>%
-            parse_release_assets() %>%
-            filter(filename != "Source code") %>%
-            mutate(release = .x) %>%
-            mutate_all(as.character)
-        })
-      
-      thosearethere <- out %>%
-        rename(tag = release,
-               file_name = filename) %>%
-        arrange(desc(tag)) %>%
-        separate(
-          tag,
-          into = c("cntry", "tframe"),
-          remove = F,
-          sep = "-"
+      thosearethere <- list_sharded_release_assets("favstats/meta_ad_targeting", paste0(sets$cntry, "-last_", tf, "_days")) %>%
+        filter(str_detect(filename, "\\.parquet$")) %>%
+        mutate(
+          cntry = sets$cntry,
+          tframe = paste0("last_", tf, "_days"),
+          ds = as.character(day),
+          file_name = filename
         ) %>%
-        mutate(ds  = str_remove(file_name, "\\.rds|\\.zip|\\.parquet")) %>%
-        distinct(cntry, ds, tframe) %>%
+        distinct(cntry, ds, tframe, release, file_name) %>%
         drop_na(ds) %>%
         arrange(desc(ds))
       
-      try({
-        latest_elex <-
-          arrow::read_parquet(
-            paste0(
-              "https://github.com/favstats/meta_ad_targeting/releases/download/",
-              sets$cntry,
-              "-last_",
-              tf,
-              "_days/",
-              thosearethere$ds[1],
-              ".parquet"
+      if (nrow(thosearethere) > 0) {
+        try({
+          latest_elex <-
+            arrow::read_parquet(
+              paste0(
+                "https://github.com/favstats/meta_ad_targeting/releases/download/",
+                thosearethere$release[1],
+                "/",
+                thosearethere$file_name[1]
+              )
             )
-          )
-      })
+        })
+      }
       
       if (!exists("latest_elex")) {
         latest_elex <- tibble()
@@ -159,7 +128,7 @@ try({
         latest_elex <- latest_elex %>% mutate(ds = "")
       }
       
-      latest_ds <- thosearethere$ds[1]
+      latest_ds <- if (nrow(thosearethere) > 0) thosearethere$ds[1] else NA_character_
       
     })
     
@@ -231,69 +200,30 @@ try({
     
     
     try({
-      out <- sets$cntry %>%
-        map( ~ {
-          .x %>%
-            paste0(c(
-              "-yesterday",
-              "-last_7_days",
-              "-last_30_days",
-              "-last_90_days"
-            ))
-        }) %>%
-        unlist() %>%
-        .[str_detect(., "last_90_days")] %>%
-        # .[100:120] %>%
-        map_dfr( ~ {
-          the_assets <-
-            httr::GET(
-              paste0(
-                "https://github.com/favstats/meta_ad_reports2/releases/expanded_assets/",
-                .x
-              )
-            )
-          
-          the_assets %>% httr::content() %>%
-            parse_release_assets() %>%
-            filter(filename != "Source code") %>%
-            mutate(release = .x) %>%
-            mutate_all(as.character)
-        })
-      
-      
-      latest <- out  %>%
-        rename(tag = release,
-               file_name = filename) %>%
-        arrange(desc(tag)) %>%
-        separate(
-          tag,
-          into = c("country", "timeframe"),
-          remove = F,
-          sep = "-"
-        ) %>%
-        filter(str_detect(file_name, "rds")) %>%
-        mutate(day  = str_remove(file_name, "\\.rds|\\.zip|\\.parquet") %>% lubridate::ymd()) %>%
-        arrange(desc(day)) %>%
-        group_by(country) %>%
-        slice(1) %>%
-        ungroup()
-      
-      
-      download.file(
-        paste0(
-          "https://github.com/favstats/meta_ad_reports2/releases/download/",
-          sets$cntry,
-          "-last_90_days/",
-          latest$file_name
-        ),
-        destfile = "report.rds"
-      )
-      
-      last7 <- readRDS("report.rds") %>%
-        mutate(sources = "report") %>%
-        mutate(party = "unknown")
-      
-      file.remove("report.rds")
+      latest <- list_sharded_release_assets("favstats/meta_ad_reports2", paste0(sets$cntry, "-last_90_days")) %>%
+        filter(str_detect(filename, "\\.rds$")) %>%
+        mutate(country = sets$cntry, timeframe = "last_90_days", file_name = filename) %>%
+        slice(1)
+
+      if (nrow(latest) > 0) {
+        download.file(
+          paste0(
+            "https://github.com/favstats/meta_ad_reports2/releases/download/",
+            latest$release[1],
+            "/",
+            latest$file_name[1]
+          ),
+          destfile = "report.rds",
+          mode = "wb",
+          quiet = TRUE
+        )
+
+        last7 <- readRDS("report.rds") %>%
+          mutate(sources = "report") %>%
+          mutate(party = "unknown")
+
+        file.remove("report.rds")
+      }
     })
     
     if (!exists("last7")) {
@@ -334,10 +264,9 @@ try({
       
       if(is.null(fin$error)){
         
-        fin <<-
-          # get_targeting(.x$page_id, timeframe = glue::glue("LAST_{time}_DAYS")) %>%
-          get_page_insights(.x$page_id, timeframe = glue::glue("LAST_{time}_DAYS"), include_info = "targeting_info") %>% 
-          mutate(tstamp = tstamp)
+        raw_fin <- get_page_insights(.x$page_id, timeframe = glue::glue("LAST_{time}_DAYS"), include_info = "targeting_info")
+        if (is.null(raw_fin)) return(NULL)
+        fin <<- raw_fin %>% mutate(tstamp = tstamp)
         
         
         
@@ -460,68 +389,36 @@ try({
     
     # sources("start.R")
     
-    the_tag <- paste0(sets$cntry, "-", "last_", tf, "_days")
     the_date <- new_ds
-    
-    # full_repos
-    
-    # cntry_name
-    
-    # reeeleases <- get_full_release()
-    # releeasee <- get_full_release()
-    
-    # saveRDS(releeasee %>% drop_na(), file = "data/releeasee.rds")
-    releases <- readRDS("data/releases.rds")
-    
+    the_tag <- paste0(sets$cntry, "-last_", tf, "_days-", substr(as.character(the_date), 1, 4))
+
     cntry_name <- full_cntry_list %>%
       filter(iso2c == sets$cntry) %>%
       pull(country)
-    
-    if(!(the_tag %in% releases$tag_name)){
-    try({
-      pb_release_create_fr(
-        repo = "favstats/meta_ad_targeting",
-        tag = the_tag,
-        body = paste0(
-          "This release includes ",
-          cntry_name , " '", "last_", tf, "_days" , "' Meta ad target audiences."
-        ),
-        releases = releases
-      )    # Sys.sleep(5)
-    })
-    }
-    
-    
+
     file.copy(paste0(current_date, ".parquet"),
               paste0(the_date, ".parquet"),
               overwrite = T)
-    
+
     print(file.exists(paste0(the_date, ".parquet")))
-    
+
     print("################ UPLOAD FILE ################")
-    
-    try({
-      # print(paste0(the_date, ".rds"))
-      # print(the_tag)
-      # debugonce(pb_upload_file_fr)
-      # debugonce(pb_upload_file_fr)
-      pb_upload_file_fr(
-        paste0(the_date, ".parquet"),
-        repo = "favstats/meta_ad_targeting",
-        tag = the_tag,
-        releases = releases
-      )
-      # pb_upload_file_fr(paste0(the_date, ".zip"), repo = "favstats/meta_ad_reports", tag = the_tag, releases = full_repos)
-      
-      
-    })
-    
+
+    ensure_and_upload_release_asset(
+      file_path = paste0(the_date, ".parquet"),
+      repo = "favstats/meta_ad_targeting",
+      tag = the_tag,
+      body = paste0(
+        "This release includes ",
+        cntry_name, " 'last_", tf, "_days' (", substr(as.character(the_date), 1, 4), ") Meta ad target audiences."
+      ),
+      overwrite = TRUE
+    )
+
     print("################ UPLOADED FILE ################")
-    
-    file.remove(paste0(the_date, ".parquet"))
-    
-    
+
     gc()
+    suppressWarnings(file.remove(paste0(the_date, ".parquet")))
     
     # }
     # # .[1:7] %>%

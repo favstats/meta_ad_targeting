@@ -59,3 +59,44 @@ parse_release_assets <- function(html_content) {
     timestamp = timestamp
   )
 }
+
+list_sharded_release_assets <- function(repo, base_tag, start_year = 2026L) {
+  current_year <- max(as.integer(start_year), as.integer(format(Sys.Date(), "%Y")))
+  shard_tags <- paste0(base_tag, "-", rev(seq.int(as.integer(start_year), current_year)))
+  candidate_tags <- c(shard_tags, base_tag)
+
+  rows <- purrr::map_dfr(candidate_tags, function(tag) {
+    url <- paste0("https://github.com/", repo, "/releases/expanded_assets/", tag)
+    resp <- httr::GET(url)
+    if (httr::status_code(resp) != 200) {
+      return(tibble::tibble())
+    }
+    html_doc <- xml2::read_html(httr::content(resp, as = "text", encoding = "UTF-8"))
+    parsed <- parse_release_assets(html_doc) %>%
+      dplyr::filter(!is.na(filename), grepl("^\\d{4}-\\d{2}-\\d{2}\\.(rds|zip|parquet)$", filename))
+    if (nrow(parsed) == 0) {
+      return(tibble::tibble())
+    }
+    parsed %>%
+      dplyr::mutate(
+        release = tag,
+        base_tag = base_tag,
+        day = lubridate::ymd(stringr::str_extract(filename, "\\d{4}-\\d{2}-\\d{2}"))
+      ) %>%
+      dplyr::mutate(dplyr::across(c(filename, file_size, timestamp, release, base_tag), as.character))
+  })
+
+  if (nrow(rows) == 0) {
+    return(tibble::tibble(
+      filename = character(),
+      file_size = character(),
+      timestamp = character(),
+      release = character(),
+      base_tag = character(),
+      day = as.Date(character())
+    ))
+  }
+
+  rows %>%
+    dplyr::arrange(dplyr::desc(day), dplyr::desc(release))
+}

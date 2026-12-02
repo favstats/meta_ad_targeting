@@ -82,6 +82,8 @@ jobs:
             any::prettydoc
             any::DT
             any::piggyback
+            any::arrow
+            any::gh
             any::httr2
             any::openssl
       - name: Fallback - install R dependencies
@@ -94,7 +96,7 @@ jobs:
             "lubridate", "gt", "gtExtras", "pacman", "openxlsx", "sf",
             "xml2", "rvest", "reticulate", "fs", "countrycode", "progress",
             "cli", "digest", "glue", "vroom", "prettydoc", "DT",
-            "piggyback", "httr2", "openssl"
+            "piggyback", "arrow", "gh", "httr2", "openssl"
           )
           missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
           if (length(missing) > 0) {

@@ -511,93 +511,137 @@ delete_asset_by_filename <- function(owner, repo, release_id, filename, .token  
 # asset <- purrr::keep(assets, ~ .x$name == "2024-03-16.parquet")
 
 
-pb_upload_file_fr <- function (file, repo, tag, .token = gh::gh_token(), releases, dir = NULL, skip  = F) {
-  # Construct the file path
-  file_path <- do.call(file.path, compact(list(dir, file)))
-  
-  # Check if the file exists
+ensure_release <- function(repo, tag, body = "Data release", .token = Sys.getenv("GITHUB_PAT", unset = gh::gh_token())) {
+  r <- piggyback:::parse_repo(repo)
+  release <- tryCatch(
+    gh::gh(
+      "/repos/:owner/:repo/releases/tags/:tag",
+      owner = r[[1]],
+      repo = r[[2]],
+      tag = tag,
+      .token = .token
+    ),
+    error = function(e) {
+      if (!grepl("404", conditionMessage(e), fixed = TRUE)) {
+        stop(e)
+      }
+      NULL
+    }
+  )
+
+  if (!is.null(release)) {
+    return(release)
+  }
+
+  message("Creating missing release ", tag, " in ", repo)
+  tryCatch(
+    gh::gh(
+      "POST /repos/:owner/:repo/releases",
+      owner = r[[1]],
+      repo = r[[2]],
+      tag_name = tag,
+      name = tag,
+      body = body,
+      draft = FALSE,
+      prerelease = FALSE,
+      .token = .token
+    ),
+    error = function(e) {
+      if (grepl("422", conditionMessage(e), fixed = TRUE)) {
+        return(
+          gh::gh(
+            "/repos/:owner/:repo/releases/tags/:tag",
+            owner = r[[1]],
+            repo = r[[2]],
+            tag = tag,
+            .token = .token
+          )
+        )
+      }
+      stop(e)
+    }
+  )
+}
+
+ensure_and_upload_release_asset <- function(file_path,
+                                            repo = "favstats/meta_ad_targeting",
+                                            tag,
+                                            body = "Data release",
+                                            overwrite = TRUE,
+                                            .token = Sys.getenv("GITHUB_PAT", unset = gh::gh_token())) {
   if (!file.exists(file_path)) {
     stop("File does not exist: ", file_path)
   }
-  # full_repos$file_name
-  # Obtain release information
-  # releases <- pb_releases(repo = repo, .token = .token)
-  upload_url <- releases$upload_url[releases$tag == tag][1]
-  # print(upload_url)
-  
-  if(is.na(upload_url)){
-    return(NULL)
+  if (!nzchar(.token)) {
+    .token <- gh::gh_token()
   }
-  # Set up the request
-  rsd <- httr::POST(
-    # "POST",
-    url = sub("\\{.+$", "", upload_url),
-    query = list(name = basename(file_path)),
-    httr::add_headers(Authorization = paste("token", .token)),
-    body = httr::upload_file(file_path)
-  )
-  
+
   r <- piggyback:::parse_repo(repo)
-  
-  if(!is.null(httr::content(rsd)$errors[[1]]$code)){
-    # tag <- "EE-last_7_days"
-    print(httr::content(rsd)$errors[[1]])
-    
-    df <- releases[releases$tag == tag,]
-    
-    if(!skip){
-      
-      delete_asset_by_filename(owner = r[1], repo = r[2], release_id = df$release_id, filename = file_path)
-      
-      # df <- piggyback:::pb_info(repo = repo, tag = tag, .token = .token)
-      # i <- which(stringr::str_detect(dfs$file_name, str_remove(file_path, ".parquet")))
-      # if (length(i) > 0) {
-      # if (use_timestamps) {
-      #   local_timestamp <- fs::file_info(file_path)$modification_time
-      #   no_update <- local_timestamp <= df[i, "timestamp"]
-      #   if (no_update) {
-      #     cli::cli_warn("Matching or more recent version of {.file {file_path}} found on GH, not uploading.")
-      #     return(invisible(NULL))
-      #   }
-      # }
-      # if (overwrite) {
-      # gh::gh("DELETE /repos/:owner/:repo/releases/assets/:id", 
-      #        owner = r[1], repo = r[2], 
-      #        id = df$id[i], .token = .token)
-      # }
-      # else {
-      #   cli::cli_warn("Skipping upload of {.file {df$file_name[i]}} as file exists on GitHub and {.code overwrite = FALSE}")
-      #   return(invisible(NULL))
-      # }
-      # }
-      rsd <- httr::POST(
-        # "POST",
-        url = sub("\\{.+$", "", upload_url),
-        query = list(name = basename(file_path)),
-        httr::add_headers(Authorization = paste("token", .token)),
-        body = httr::upload_file(file_path)
-      )
-      
-      # } else {
-      #   print("already there so we skip")
-      # }
-      
-      httr::warn_for_status(rsd)
-      # invisible(rsd)
-      
-      return(rsd)
-      
-    }
-    
-    
-    
-    
+  release <- ensure_release(repo = repo, tag = tag, body = body, .token = .token)
+  upload_base <- sub("\\{.+$", "", release$upload_url)
+  asset_name <- basename(file_path)
+
+  post_asset <- function() {
+    httr::POST(
+      url = upload_base,
+      query = list(name = asset_name),
+      httr::add_headers(Authorization = paste("token", .token)),
+      body = httr::upload_file(file_path)
+    )
   }
-  
+
+  rsd <- post_asset()
+  if (httr::http_error(rsd)) {
+    status_code <- httr::status_code(rsd)
+    content_body <- tryCatch(httr::content(rsd), error = function(e) list())
+    err_codes <- if (is.list(content_body$errors)) {
+      vapply(content_body$errors, function(e) as.character(if (is.null(e$code)) "" else e$code), character(1))
+    } else {
+      character(0)
+    }
+
+    if (status_code == 422 && "already_exists" %in% err_codes) {
+      if (!isTRUE(overwrite)) {
+        message("Asset already exists on ", tag, ": ", asset_name, " — skipping.")
+        return(rsd)
+      }
+      matched <- purrr::keep(release$assets, ~ identical(.x$name, asset_name))
+      asset_id <- if (length(matched) > 0) {
+        as.character(matched[[1]]$id)
+      } else {
+        assets <- get_all_assets(owner = r[[1]], repo = r[[2]], release_id = release$id, token = .token)
+        matched_all <- purrr::keep(assets, ~ identical(.x$name, asset_name))
+        if (length(matched_all) > 0) as.character(matched_all[[1]]$id) else NA_character_
+      }
+      if (is.na(asset_id) || !nzchar(asset_id)) {
+        stop("Could not locate existing asset ID for ", asset_name, " on ", tag)
+      }
+      gh::gh(
+        "DELETE /repos/:owner/:repo/releases/assets/:id",
+        owner = r[[1]], repo = r[[2]], id = asset_id, .token = .token
+      )
+      rsd <- post_asset()
+    }
+  }
+
+  if (httr::http_error(rsd)) {
+    err_text <- tryCatch(httr::content(rsd, as = "text", encoding = "UTF-8"), error = function(e) "")
+    stop(sprintf("GitHub upload failed for %s on %s (HTTP %s): %s", asset_name, tag, httr::status_code(rsd), err_text))
+  }
+
   print(paste0("Status CODE: ", httr::status_code(rsd)))
-  # Handle response
-  httr::warn_for_status(rsd)
-  return(rsd)
+  rsd
+}
+
+pb_upload_file_fr <- function (file, repo, tag, .token = gh::gh_token(), releases = NULL, dir = NULL, skip = FALSE) {
+  file_path <- do.call(file.path, compact(list(dir, file)))
+  ensure_and_upload_release_asset(
+    file_path = file_path,
+    repo = repo,
+    tag = tag,
+    overwrite = !isTRUE(skip),
+    .token = .token
+  )
 }
 
 

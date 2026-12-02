@@ -46,7 +46,7 @@ WORKFLOWS = (
     ("favstats/metade", "vpn", "de", "retrieve.yml", "VPN / Meta DE"),
 )
 
-TAG_RE = re.compile(r"^(?P<country>[A-Z]{2})-(?P<window>yesterday|last_7_days|last_30_days|last_90_days|lifelong)$")
+TAG_RE = re.compile(r"^(?P<country>[A-Z]{2})-(?P<window>yesterday|last_7_days|last_30_days|last_90_days|lifelong)(?:-(?P<year>\d{4}))?$")
 DATE_ASSET_RE = re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})\.(?P<ext>rds|zip|parquet)$")
 PLACEHOLDER_DATA_DATES = {"2000-01-01"}
 HTML_ROW_LIMIT = 900
@@ -157,7 +157,7 @@ def dates_from_ranges(ranges: list[list[str]]) -> list[str]:
 
 
 def inventory(releases: list[dict[str, Any]], dataset: str, source_repo: str) -> dict[str, dict[str, dict[str, Any]]]:
-    by_country: dict[str, dict[str, dict[str, Any]]] = {}
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for release in releases:
         tag = release.get("tag_name") or ""
         match = TAG_RE.match(tag)
@@ -197,7 +197,7 @@ def inventory(releases: list[dict[str, Any]], dataset: str, source_repo: str) ->
         dated.sort(key=lambda x: x["date"], reverse=True)
         available_dates = sorted({item["date"] for item in dated})
         latest = dated[0] if dated else {}
-        by_country.setdefault(country, {})[window] = {
+        entry = {
             "tag": tag,
             "html_url": release.get("html_url"),
             "source_repo": source_repo,
@@ -220,6 +220,11 @@ def inventory(releases: list[dict[str, Any]], dataset: str, source_repo: str) ->
             "available_ranges": date_ranges(available_dates),
             "_available_dates": available_dates,
         }
+        grouped.setdefault((country, window), []).append(entry)
+
+    by_country: dict[str, dict[str, dict[str, Any]]] = {}
+    for (country, window), entries in grouped.items():
+        by_country.setdefault(country, {})[window] = merge_release_entries(country, window, entries)
     return by_country
 
 
@@ -525,8 +530,10 @@ def gap_summary(rows: list[dict[str, Any]], generated_at: str) -> dict[str, Any]
 def workflow_runs(client: GitHub) -> list[dict[str, Any]]:
     out = []
     for repo, dataset, window, workflow, label in WORKFLOWS:
-        path = f"/repos/{repo}/actions/workflows/{urllib.parse.quote(workflow, safe='')}/runs?per_page=5"
+        wf_path = f"/repos/{repo}/actions/workflows/{urllib.parse.quote(workflow, safe='')}"
+        path = f"{wf_path}/runs?per_page=5"
         try:
+            wf_meta, _ = client.get(wf_path)
             payload, _ = client.get(path)
             runs = payload.get("workflow_runs", [])
             latest = runs[0] if runs else {}
@@ -537,6 +544,7 @@ def workflow_runs(client: GitHub) -> list[dict[str, Any]]:
                     "window": window,
                     "workflow": workflow,
                     "label": label,
+                    "state": wf_meta.get("state"),
                     "status": latest.get("status"),
                     "conclusion": latest.get("conclusion"),
                     "event": latest.get("event"),
@@ -567,6 +575,7 @@ def workflow_runs(client: GitHub) -> list[dict[str, Any]]:
                     "window": window,
                     "workflow": workflow,
                     "label": label,
+                    "state": "error",
                     "status": "error",
                     "conclusion": "error",
                     "error": str(exc),
@@ -647,6 +656,8 @@ def badge(value: str | None) -> str:
         "missing_release": "bad",
         "failure": "bad",
         "error": "bad",
+        "disabled_inactivity": "bad",
+        "disabled_manually": "bad",
     }.get(label, "warn")
     return f'<span class="badge {klass}">{html.escape(label)}</span>'
 
@@ -701,14 +712,18 @@ def render_gap_summary(manifest: dict[str, Any]) -> str:
 def render_workflows(manifest: dict[str, Any]) -> str:
     rows = []
     for item in manifest["workflows"]:
-        status = item.get("conclusion") or item.get("status")
+        state = item.get("state") or "active"
+        run_status = item.get("conclusion") or item.get("status")
+        status_html = badge(state) if str(state).startswith("disabled") else badge(run_status)
+        if str(state).startswith("disabled") and run_status:
+            status_html = f"{badge(state)} {badge(run_status)}"
         sha = (item.get("head_sha") or "")[:7]
         url = item.get("html_url") or "#"
         rows.append(
             "<tr>"
             f'<td><a href="{html.escape(url)}">{html.escape(item["label"])}</a></td>'
             f"<td>{html.escape(item['repo'])}</td>"
-            f"<td>{badge(status)}</td>"
+            f"<td>{status_html}</td>"
             f"<td>{html.escape(item.get('updated_at') or '')}</td>"
             f"<td>{html.escape(item.get('event') or '')}</td>"
             f"<td><code>{html.escape(sha)}</code></td>"
@@ -1241,14 +1256,24 @@ def write_html(manifest: dict[str, Any], path: Path) -> None:
     path.write_text(rendered, encoding="utf-8")
 
 
-def staleness_report(rows: list[dict[str, Any]], max_lag_days: int) -> dict[str, Any]:
-    """How far the targeting scrape has fallen behind the report data it derives from.
+def staleness_report(
+    rows: list[dict[str, Any]],
+    max_lag_days: int,
+    generated_at: str | None = None,
+    workflows: list[dict[str, Any]] | None = None,
+    watch: list[str] | None = None,
+) -> dict[str, Any]:
+    """Check both targeting-vs-source lag and wall-clock pipeline freshness.
 
-    The dashboard's own `lag_days` compares each country against the best
-    country, so a global scraper outage shows up as "everyone is equally fresh".
-    This compares each country against its own upstream source instead, which is
-    the signal that actually moves when the scraper stops working.
+    1) Targeting behind its own upstream report source (`source_latest - target_latest > max_lag_days`).
+    2) Global report window wall-clock lag (`expected_anchor - report_window_expected > max_lag_days`),
+       so a global reports freeze does not masquerade as "all targeting is fresh".
+    3) Watched countries wall-clock lag (`expected_anchor - latest_data_date > max_lag_days`) for
+       targeting windows and their active report windows (`lifelong` for all watched countries, plus
+       the 4 non-lifelong report windows when not frozen under EU rules).
+    4) Disabled workflows (`state` starting with `disabled`).
     """
+    anchor_date = (date_or_none((generated_at or "")[:10]) or dt.date.today()) - dt.timedelta(days=2)
     offenders: list[dict[str, Any]] = []
     for item in rows:
         if item.get("dataset") != "targeting":
@@ -1270,12 +1295,104 @@ def staleness_report(rows: list[dict[str, Any]], max_lag_days: int) -> dict[str,
             )
 
     offenders.sort(key=lambda x: (-x["behind_days"], x["country"], x["window"]))
+
+    report_window_offenders: list[dict[str, Any]] = []
+    for window in REPORT_WINDOWS:
+        window_dates = [
+            date_or_none(item.get("latest_data_date"))
+            for item in rows
+            if item.get("dataset") == "reports" and item.get("window") == window
+        ]
+        window_dates = [d for d in window_dates if d is not None]
+        if not window_dates:
+            report_window_offenders.append(
+                {"window": window, "latest_data_date": None, "expected_anchor": anchor_date.isoformat(), "behind_days": None}
+            )
+            continue
+        best = max(window_dates)
+        behind = (anchor_date - best).days
+        if behind > max_lag_days:
+            report_window_offenders.append(
+                {
+                    "window": window,
+                    "latest_data_date": best.isoformat(),
+                    "expected_anchor": anchor_date.isoformat(),
+                    "behind_days": behind,
+                }
+            )
+
+    watch_list = [w.strip().upper() for w in (watch or []) if w.strip()]
+    watched_wall_offenders: list[dict[str, Any]] = []
+    for country in watch_list:
+        country_rows = [item for item in rows if item.get("country") == country]
+        for item in country_rows:
+            if item.get("dataset") == "targeting":
+                latest = date_or_none(item.get("latest_data_date"))
+                behind = (anchor_date - latest).days if latest else None
+                if behind is None or behind > max_lag_days:
+                    watched_wall_offenders.append(
+                        {
+                            "country": country,
+                            "dataset": "targeting",
+                            "window": item.get("window"),
+                            "latest_data_date": item.get("latest_data_date"),
+                            "expected_anchor": anchor_date.isoformat(),
+                            "behind_days": behind,
+                        }
+                    )
+        # For reports: every country still produces lifelong reports; non-EU countries (e.g. US) produce all windows
+        report_items = [item for item in country_rows if item.get("dataset") == "reports"]
+        if report_items:
+            lifelong_item = next((item for item in report_items if item.get("window") == "lifelong"), None)
+            if lifelong_item:
+                latest = date_or_none(lifelong_item.get("latest_data_date"))
+                behind = (anchor_date - latest).days if latest else None
+                if behind is None or behind > max_lag_days:
+                    watched_wall_offenders.append(
+                        {
+                            "country": country,
+                            "dataset": "reports",
+                            "window": "lifelong",
+                            "latest_data_date": lifelong_item.get("latest_data_date"),
+                            "expected_anchor": anchor_date.isoformat(),
+                            "behind_days": behind,
+                        }
+                    )
+            for item in report_items:
+                if item.get("window") == "lifelong":
+                    continue
+                latest = date_or_none(item.get("latest_data_date"))
+                # EU TTPA froze non-lifelong political ad reports around Oct 2025; only flag active non-EU windows
+                if latest and latest >= dt.date(2026, 1, 1):
+                    behind = (anchor_date - latest).days
+                    if behind > max_lag_days:
+                        watched_wall_offenders.append(
+                            {
+                                "country": country,
+                                "dataset": "reports",
+                                "window": item.get("window"),
+                                "latest_data_date": item.get("latest_data_date"),
+                                "expected_anchor": anchor_date.isoformat(),
+                                "behind_days": behind,
+                            }
+                        )
+
+    disabled_workflows = [
+        {"repo": wf.get("repo"), "workflow": wf.get("workflow"), "label": wf.get("label"), "state": wf.get("state")}
+        for wf in (workflows or [])
+        if str(wf.get("state") or "").startswith("disabled")
+    ]
+
     return {
         "max_lag_days": max_lag_days,
+        "expected_anchor": anchor_date.isoformat(),
         "offender_count": len(offenders),
         "countries_affected": sorted({x["country"] for x in offenders}),
         "worst_behind_days": offenders[0]["behind_days"] if offenders else 0,
         "offenders": offenders,
+        "report_window_offenders": report_window_offenders,
+        "watched_wall_offenders": watched_wall_offenders,
+        "disabled_workflows": disabled_workflows,
     }
 
 
@@ -1286,7 +1403,13 @@ def run_staleness_check(
     watch: list[str],
 ) -> int:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    report = staleness_report(manifest.get("coverage", []), max_lag_days)
+    report = staleness_report(
+        manifest.get("coverage", []),
+        max_lag_days,
+        generated_at=manifest.get("generated_at"),
+        workflows=manifest.get("workflows"),
+        watch=watch,
+    )
 
     affected = report["countries_affected"]
     watched_hit = sorted(set(watch) & set(affected))
@@ -1307,7 +1430,22 @@ def run_staleness_check(
     if len(affected) >= min_countries:
         tripped.append(f"{len(affected)} countries behind (threshold {min_countries})")
     if watched_hit:
-        tripped.append(f"watched countries behind: {', '.join(watched_hit)}")
+        tripped.append(f"watched countries behind source: {', '.join(watched_hit)}")
+    if report["report_window_offenders"]:
+        summary = ", ".join(
+            f"{item['window']} ({item['latest_data_date'] or 'none'}, {item['behind_days']}d)"
+            for item in report["report_window_offenders"]
+        )
+        tripped.append(f"report windows stale vs {report['expected_anchor']}: {summary}")
+    if report["watched_wall_offenders"]:
+        summary = ", ".join(
+            f"{item['country']} {item['dataset']} {item['window']} ({item['latest_data_date']})"
+            for item in report["watched_wall_offenders"][:8]
+        )
+        tripped.append(f"watched countries stale vs {report['expected_anchor']}: {summary}")
+    if report["disabled_workflows"]:
+        summary = ", ".join(f"{wf['repo']}/{wf['workflow']} ({wf['state']})" for wf in report["disabled_workflows"])
+        tripped.append(f"disabled workflows: {summary}")
 
     if not tripped:
         print("OK: no staleness alert.")
@@ -1315,8 +1453,7 @@ def run_staleness_check(
 
     print("")
     print("STALE: " + "; ".join(tripped))
-    print("The targeting scrapers are probably failing. Check a recent")
-    print("'Meta Targeting' job log for the country above before assuming Meta changed.")
+    print("Check the Coverage Dashboard workflow table and recent job logs.")
     return 1
 
 
@@ -1347,7 +1484,13 @@ def main() -> int:
     client = GitHub(os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"))
 
     manifest = build_manifest(client)
-    manifest["staleness"] = staleness_report(manifest["coverage"], args.max_lag_days)
+    manifest["staleness"] = staleness_report(
+        manifest["coverage"],
+        args.max_lag_days,
+        generated_at=manifest["generated_at"],
+        workflows=manifest["workflows"],
+        watch=watch,
+    )
     (output_dir / "coverage.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     write_csv(manifest["coverage"], output_dir / "coverage.csv")
     write_html(manifest, output_dir / "index.html")
