@@ -67,14 +67,14 @@ fetch_wtm_country <- function(cc, auth_mode = "x-access-token") {
   } else {
     NA_character_
   }
-  err_msg <- if (status != 200L) {
+  err_msg <- if (!status %in% c(200L, 201L)) {
     tryCatch(httr::content(resp, as = "text", encoding = "UTF-8"), error = function(e) "")
   } else {
     ""
   }
 
   list(
-    ok = (status == 200L && !is.na(dl_url) && nzchar(dl_url)),
+    ok = (status %in% c(200L, 201L) && !is.na(dl_url) && nzchar(dl_url)),
     status = status,
     url = dl_url,
     err = err_msg
@@ -82,10 +82,13 @@ fetch_wtm_country <- function(cc, auth_mode = "x-access-token") {
 }
 
 download_and_normalize_wtm <- function(download_url, cc) {
-  tmp_csv <- tempfile(fileext = ".csv")
+  tmp_csv <- tempfile(fileext = ".dat")
   on.exit(if (file.exists(tmp_csv)) unlink(tmp_csv), add = TRUE)
-  httr::GET(download_url, httr::write_disk(tmp_csv, overwrite = TRUE), httr::timeout(60))
-  raw_df <- readr::read_csv(tmp_csv, col_types = cols(.default = "c"), show_col_types = FALSE)
+  dl_resp <- httr::GET(download_url, httr::write_disk(tmp_csv, overwrite = TRUE), httr::timeout(60))
+  httr::stop_for_status(dl_resp)
+  magic <- readBin(tmp_csv, what = "raw", n = 2L)
+  src <- if (identical(magic, as.raw(c(0x1f, 0x8b)))) gzfile(tmp_csv) else tmp_csv
+  raw_df <- readr::read_csv(src, col_types = cols(.default = "c"), show_col_types = FALSE)
   if (nrow(raw_df) == 0) {
     return(tibble::tibble())
   }
