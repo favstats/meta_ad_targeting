@@ -18,7 +18,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for workflow in targeting30.yml targeting7.yml targeting90.yml info.yml coverage.yml; do
+          for workflow in targeting30.yml targeting7.yml targeting90.yml info.yml additional_info.yml wtm.yml coverage.yml; do
             gh workflow enable "$workflow" || true
           done
       - name: Heartbeat commit

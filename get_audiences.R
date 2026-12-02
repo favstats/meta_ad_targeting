@@ -145,36 +145,13 @@ try({
   print("################ CHECK LATEST REPORT ################")
   
   
-  try({
-    latest <- list_sharded_release_assets("favstats/meta_ad_reports2", paste0(the_cntry, "-last_90_days")) %>%
-      filter(str_detect(filename, "\\.rds$")) %>%
-      mutate(country = the_cntry, timeframe = "last_90_days", file_name = filename) %>%
-      slice(1)
-
-    if (nrow(latest) > 0) {
-      download.file(
-        paste0(
-          "https://github.com/favstats/meta_ad_reports2/releases/download/",
-          latest$release[1],
-          "/",
-          latest$file_name[1]
-        ),
-        destfile = "report.rds",
-        mode = "wb",
-        quiet = TRUE
-      )
-
-      last7 <- readRDS("report.rds") %>%
-        mutate(sources = "report") %>%
-        mutate(party = "unknown")
-
-      file.remove("report.rds")
+  last7 <- tryCatch(
+    get_latest_report_seed(the_cntry),
+    error = function(e) {
+      message("Report seed error: ", e$message)
+      tibble()
     }
-  })
-  
-  if (!exists("last7")) {
-    last7 <- tibble()
-  }
+  )
   
   
   togetstuff <- if (nrow(last7) > 0 && "page_id" %in% names(last7)) {
@@ -337,22 +314,7 @@ try({
   #   
   # })
   
-  if (!exists("thedat")) {
-    thedat <- tibble(no_data = NULL)
-  }
-  
-  
-  if (the_cntry %in% country_codes & nrow(thedat) != 0) {
-    wtm_data <- read_csv("data/wtm_advertisers.csv") %>% #names
-      select(page_id = advertisers_platforms.advertiser_platform_ref,
-             page_name = name,
-             party = entities.short_name)  %>%
-      mutate(page_id = as.character(page_id)) %>%
-      mutate(sources = "wtm")
-    
-  } else {
-    wtm_data <-  tibble(no_data = T)
-  }
+  wtm_data <- load_wtm_advertisers(the_cntry)
   
   polsample <- readRDS("data/polsample.rds")
   
@@ -361,6 +323,9 @@ try({
     mutate(sources = "tep") %>%
     rename(party = name_short)
   
+  if ("page_id" %in% names(last7)) {
+    last7 <- last7 %>% mutate(page_id = as.character(page_id))
+  }
   
   all_dat <- #read_csv("nl_advertisers.csv") %>%
     # mutate(page_id = as.character(page_id)) %>%

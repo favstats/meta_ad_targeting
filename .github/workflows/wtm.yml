@@ -1,0 +1,66 @@
+name: "WhoTargetsMe Refresh"
+
+on:
+  schedule:
+    - cron: '17 4 1 * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run mode (full_refresh or probe_only)"
+        required: false
+        default: "full_refresh"
+        type: choice
+        options:
+          - full_refresh
+          - probe_only
+      countries:
+        description: "Comma-separated ISO2 codes or ALL"
+        required: false
+        default: "ALL"
+        type: string
+
+concurrency:
+  group: wtm-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh-wtm:
+    name: Refresh WTM advertiser labels
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GITHUB_PAT: ${{ secrets.GH_PAT }}
+      WHO_TARGETS_TOKEN: ${{ secrets.WHO_TARGETS_TOKEN }}
+      WTM_MODE: ${{ github.event.inputs.mode || 'full_refresh' }}
+      WTM_COUNTRIES: ${{ github.event.inputs.countries || 'ALL' }}
+    steps:
+      - name: Setup - Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'release'
+
+      - name: Setup R dependencies
+        uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          cache-version: 1
+          needs: |
+            any::tidyverse
+            any::httr
+            any::httr2
+            any::jsonlite
+            any::arrow
+            any::gh
+            any::piggyback
+            any::rvest
+            any::xml2
+            any::openssl
+            any::lubridate
+            any::glue
+            any::cli
+
+      - name: Run monthly WTM refresh
+        run: Rscript scripts/refresh_wtm_advertisers.R
