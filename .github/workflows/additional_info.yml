@@ -47,6 +47,8 @@ jobs:
         uses: r-lib/actions/setup-r-dependencies@v2
         with:
           cache-version: 1
+          extra-packages: |
+            github::favstats/metatargetr
           needs: |
             any::tidyverse
             any::arrow
@@ -62,7 +64,9 @@ jobs:
             any::lubridate
             any::glue
             any::cli
-            favstats/metatargetr
+            any::remotes
 
       - name: Run incremental AdditionalPageInfo collector
-        run: Rscript get_additional_page_info.R
+        run: |
+          Rscript -e "if (!requireNamespace('metatargetr', quietly = TRUE)) remotes::install_github('favstats/metatargetr', upgrade = 'never')"
+          Rscript get_additional_page_info.R
