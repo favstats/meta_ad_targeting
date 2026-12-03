@@ -84,4 +84,4 @@ jobs:
             --check coverage/coverage.json \
             --max-lag-days 3 \
             --min-countries 10 \
-            --watch US,DE,NL
+            --watch US,GB,CA,AU

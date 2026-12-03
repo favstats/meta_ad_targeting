@@ -32,6 +32,11 @@ TARGETING_REPO = "favstats/meta_ad_targeting"
 
 REPORT_WINDOWS = ("yesterday", "last_7_days", "last_30_days", "last_90_days", "lifelong")
 TARGETING_WINDOWS = ("last_7_days", "last_30_days", "last_90_days")
+EU_TTPA_COUNTRIES = {
+    "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR",
+    "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO",
+    "SE", "SI", "SK", "YT", "AX", "BL", "GF", "GP", "MF", "MQ", "RE",
+}
 WORKFLOWS = (
     (REPORTS_PRIMARY_REPO, "reports", "yesterday", "reportsyesterday.yml", "Reports Yesterday"),
     (REPORTS_PRIMARY_REPO, "reports", "last_7_days", "reports7.yml", "Reports 7"),
@@ -474,7 +479,11 @@ def gap_summary(rows: list[dict[str, Any]], generated_at: str) -> dict[str, Any]
 
     for window in REPORT_WINDOWS:
         selected = [row for row in report_rows if row["window"] == window]
-        active = [row for row in selected if row.get("dated_asset_count", 0) > 0]
+        active = [
+            row
+            for row in selected
+            if row.get("dated_asset_count", 0) > 0 and row.get("country") not in EU_TTPA_COUNTRIES
+        ]
         top_countries = []
         missing_by_date: dict[str, int] = {}
         countries_with_gaps = 0
@@ -1278,6 +1287,8 @@ def staleness_report(
     for item in rows:
         if item.get("dataset") != "targeting":
             continue
+        if item.get("country") in EU_TTPA_COUNTRIES:
+            continue
         target_latest = date_or_none(item.get("latest_data_date"))
         source_latest = date_or_none(item.get("source_latest_data_date"))
         if target_latest is None or source_latest is None:
@@ -1324,6 +1335,8 @@ def staleness_report(
     watch_list = [w.strip().upper() for w in (watch or []) if w.strip()]
     watched_wall_offenders: list[dict[str, Any]] = []
     for country in watch_list:
+        if country in EU_TTPA_COUNTRIES:
+            continue
         country_rows = [item for item in rows if item.get("country") == country]
         for item in country_rows:
             if item.get("dataset") == "targeting":

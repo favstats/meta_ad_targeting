@@ -8,7 +8,7 @@ on:
       countries:
         description: "Comma-separated ISO2 country codes"
         required: false
-        default: "US,DE,NL,GB,FR,PL,ES,IT,BR,MX,CA,AU,IN,RO,CL,CO"
+        default: "US,GB,CA,AU,BR,MX,IN,CH,NO,UA,RS,AR,CL,CO,JP,KR"
         type: string
       max_pages_per_country:
         description: "Max new pages to inspect per country"
@@ -29,7 +29,7 @@ jobs:
       contents: write
     env:
       GITHUB_PAT: ${{ secrets.GH_PAT }}
-      ADDITIONAL_COUNTRIES: ${{ github.event.inputs.countries || 'US,DE,NL,GB,FR,PL,ES,IT,BR,MX,CA,AU,IN,RO,CL,CO' }}
+      ADDITIONAL_COUNTRIES: ${{ github.event.inputs.countries || 'US,GB,CA,AU,BR,MX,IN,CH,NO,UA,RS,AR,CL,CO,JP,KR' }}
       MAX_PAGES_PER_COUNTRY: ${{ github.event.inputs.max_pages_per_country || '75' }}
     steps:
       - name: Setup - Checkout repo
