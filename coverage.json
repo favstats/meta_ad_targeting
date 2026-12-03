@@ -48395,6 +48395,92 @@
       "window": "lifelong"
     },
     {
+      "asset_count": 3322,
+      "available_ranges": [
+        [
+          "2022-01-01",
+          "2022-03-16"
+        ],
+        [
+          "2022-03-20",
+          "2022-04-21"
+        ],
+        [
+          "2022-04-27",
+          "2022-05-01"
+        ],
+        [
+          "2022-05-03",
+          "2022-07-15"
+        ],
+        [
+          "2022-07-17",
+          "2022-11-27"
+        ],
+        [
+          "2022-11-29",
+          "2023-11-14"
+        ],
+        [
+          "2023-11-16",
+          "2025-03-04"
+        ],
+        [
+          "2025-07-06",
+          "2026-11-17"
+        ],
+        [
+          "2026-11-19",
+          "2026-12-01"
+        ]
+      ],
+      "country": "GB",
+      "dataset": "reports",
+      "dated_asset_count": 1660,
+      "expected_data_date": "2026-12-01",
+      "lag_days": 0,
+      "latest_asset_name": "2026-12-01.rds",
+      "latest_asset_size": 1775640,
+      "latest_asset_updated_at": "2026-12-03T14:07:35Z",
+      "latest_data_date": "2026-12-01",
+      "release_sources": [
+        {
+          "dated_asset_count": 1147,
+          "html_url": "https://github.com/favstats/meta_ad_reports/releases/tag/GB-lifelong",
+          "latest_data_date": "2025-03-04",
+          "repo": "favstats/meta_ad_reports",
+          "tag": "GB-lifelong"
+        },
+        {
+          "dated_asset_count": 500,
+          "html_url": "https://github.com/favstats/meta_ad_reports2/releases/tag/GB-lifelong",
+          "latest_data_date": "2026-11-17",
+          "repo": "favstats/meta_ad_reports2",
+          "tag": "GB-lifelong"
+        },
+        {
+          "dated_asset_count": 13,
+          "html_url": "https://github.com/favstats/meta_ad_reports2/releases/tag/GB-lifelong-2026",
+          "latest_data_date": "2026-12-01",
+          "repo": "favstats/meta_ad_reports2",
+          "tag": "GB-lifelong-2026"
+        }
+      ],
+      "release_url": "https://github.com/favstats/meta_ad_reports2/releases/tag/GB-lifelong-2026",
+      "repo_sources": [
+        "favstats/meta_ad_reports",
+        "favstats/meta_ad_reports2"
+      ],
+      "source_available_ranges": [],
+      "source_dated_asset_count": null,
+      "source_latest_data_date": null,
+      "source_repo_sources": [],
+      "source_status": null,
+      "status": "fresh",
+      "tag": "GB-lifelong",
+      "window": "lifelong"
+    },
+    {
       "asset_count": 2973,
       "available_ranges": [
         [
@@ -54810,88 +54896,6 @@
       "source_status": null,
       "status": "lagging",
       "tag": "GA-lifelong",
-      "window": "lifelong"
-    },
-    {
-      "asset_count": 3295,
-      "available_ranges": [
-        [
-          "2022-01-01",
-          "2022-03-16"
-        ],
-        [
-          "2022-03-20",
-          "2022-04-21"
-        ],
-        [
-          "2022-04-27",
-          "2022-05-01"
-        ],
-        [
-          "2022-05-03",
-          "2022-07-15"
-        ],
-        [
-          "2022-07-17",
-          "2022-11-27"
-        ],
-        [
-          "2022-11-29",
-          "2023-11-14"
-        ],
-        [
-          "2023-11-16",
-          "2025-03-04"
-        ],
-        [
-          "2025-07-06",
-          "2026-11-17"
-        ]
-      ],
-      "country": "GB",
-      "dataset": "reports",
-      "dated_asset_count": 1647,
-      "expected_data_date": "2026-12-01",
-      "lag_days": 14,
-      "latest_asset_name": "2026-11-17.rds",
-      "latest_asset_size": 1782196,
-      "latest_asset_updated_at": "2026-11-19T14:18:59Z",
-      "latest_data_date": "2026-11-17",
-      "release_sources": [
-        {
-          "dated_asset_count": 1147,
-          "html_url": "https://github.com/favstats/meta_ad_reports/releases/tag/GB-lifelong",
-          "latest_data_date": "2025-03-04",
-          "repo": "favstats/meta_ad_reports",
-          "tag": "GB-lifelong"
-        },
-        {
-          "dated_asset_count": 500,
-          "html_url": "https://github.com/favstats/meta_ad_reports2/releases/tag/GB-lifelong",
-          "latest_data_date": "2026-11-17",
-          "repo": "favstats/meta_ad_reports2",
-          "tag": "GB-lifelong"
-        },
-        {
-          "dated_asset_count": 0,
-          "html_url": "https://github.com/favstats/meta_ad_reports2/releases/tag/GB-lifelong-2026",
-          "latest_data_date": null,
-          "repo": "favstats/meta_ad_reports2",
-          "tag": "GB-lifelong-2026"
-        }
-      ],
-      "release_url": "https://github.com/favstats/meta_ad_reports2/releases/tag/GB-lifelong",
-      "repo_sources": [
-        "favstats/meta_ad_reports",
-        "favstats/meta_ad_reports2"
-      ],
-      "source_available_ranges": [],
-      "source_dated_asset_count": null,
-      "source_latest_data_date": null,
-      "source_repo_sources": [],
-      "source_status": null,
-      "status": "lagging",
-      "tag": "GB-lifelong",
       "window": "lifelong"
     },
     {
@@ -180071,449 +180075,6 @@
       "window": "last_7_days"
     },
     {
-      "asset_count": 870,
-      "available_ranges": [
-        [
-          "2023-12-07",
-          "2023-12-08"
-        ],
-        [
-          "2023-12-10",
-          "2023-12-22"
-        ],
-        [
-          "2023-12-26",
-          "2024-01-18"
-        ],
-        [
-          "2024-01-20",
-          "2024-02-20"
-        ],
-        [
-          "2024-02-22",
-          "2024-02-22"
-        ],
-        [
-          "2024-02-25",
-          "2024-02-27"
-        ],
-        [
-          "2024-03-06",
-          "2024-03-21"
-        ],
-        [
-          "2024-03-23",
-          "2024-03-24"
-        ],
-        [
-          "2024-03-26",
-          "2024-04-28"
-        ],
-        [
-          "2024-05-01",
-          "2024-05-27"
-        ],
-        [
-          "2024-05-29",
-          "2024-06-23"
-        ],
-        [
-          "2024-07-01",
-          "2024-07-13"
-        ],
-        [
-          "2024-07-15",
-          "2024-07-17"
-        ],
-        [
-          "2024-07-19",
-          "2024-07-19"
-        ],
-        [
-          "2024-07-21",
-          "2024-08-07"
-        ],
-        [
-          "2024-08-13",
-          "2024-08-14"
-        ],
-        [
-          "2024-08-18",
-          "2024-08-19"
-        ],
-        [
-          "2024-08-24",
-          "2024-08-24"
-        ],
-        [
-          "2024-08-27",
-          "2024-08-27"
-        ],
-        [
-          "2024-08-31",
-          "2024-08-31"
-        ],
-        [
-          "2024-09-03",
-          "2024-09-03"
-        ],
-        [
-          "2024-09-07",
-          "2024-09-10"
-        ],
-        [
-          "2024-09-19",
-          "2024-09-25"
-        ],
-        [
-          "2024-09-28",
-          "2024-10-12"
-        ],
-        [
-          "2024-10-14",
-          "2024-10-14"
-        ],
-        [
-          "2024-10-16",
-          "2024-11-12"
-        ],
-        [
-          "2024-11-15",
-          "2024-11-15"
-        ],
-        [
-          "2024-11-18",
-          "2024-11-18"
-        ],
-        [
-          "2024-11-23",
-          "2024-12-27"
-        ],
-        [
-          "2024-12-29",
-          "2025-01-01"
-        ],
-        [
-          "2025-01-04",
-          "2025-01-23"
-        ],
-        [
-          "2025-01-25",
-          "2025-03-04"
-        ],
-        [
-          "2025-03-06",
-          "2025-03-06"
-        ],
-        [
-          "2025-03-08",
-          "2025-03-26"
-        ],
-        [
-          "2025-03-28",
-          "2025-04-07"
-        ],
-        [
-          "2025-04-09",
-          "2025-04-10"
-        ],
-        [
-          "2025-04-12",
-          "2025-04-17"
-        ],
-        [
-          "2025-04-19",
-          "2025-04-27"
-        ],
-        [
-          "2025-05-04",
-          "2025-05-09"
-        ],
-        [
-          "2025-05-12",
-          "2025-05-15"
-        ],
-        [
-          "2025-05-17",
-          "2025-05-18"
-        ],
-        [
-          "2025-05-21",
-          "2025-05-21"
-        ],
-        [
-          "2025-05-27",
-          "2025-05-29"
-        ],
-        [
-          "2025-05-31",
-          "2025-06-01"
-        ],
-        [
-          "2025-06-04",
-          "2025-06-06"
-        ],
-        [
-          "2025-06-08",
-          "2025-06-09"
-        ],
-        [
-          "2025-06-12",
-          "2025-06-13"
-        ],
-        [
-          "2025-06-16",
-          "2025-06-16"
-        ],
-        [
-          "2025-06-18",
-          "2025-06-19"
-        ],
-        [
-          "2025-06-21",
-          "2025-06-25"
-        ],
-        [
-          "2025-06-27",
-          "2025-06-30"
-        ],
-        [
-          "2025-07-02",
-          "2025-07-06"
-        ],
-        [
-          "2025-07-09",
-          "2025-07-09"
-        ],
-        [
-          "2025-07-11",
-          "2025-07-11"
-        ],
-        [
-          "2025-07-18",
-          "2025-07-18"
-        ],
-        [
-          "2025-07-20",
-          "2025-07-25"
-        ],
-        [
-          "2025-08-03",
-          "2025-09-07"
-        ],
-        [
-          "2025-09-12",
-          "2025-10-27"
-        ],
-        [
-          "2025-10-29",
-          "2025-10-29"
-        ],
-        [
-          "2025-11-02",
-          "2025-11-04"
-        ],
-        [
-          "2025-11-06",
-          "2025-11-15"
-        ],
-        [
-          "2025-11-17",
-          "2026-02-19"
-        ],
-        [
-          "2026-02-22",
-          "2026-03-01"
-        ],
-        [
-          "2026-03-05",
-          "2026-03-05"
-        ],
-        [
-          "2026-03-07",
-          "2026-03-08"
-        ],
-        [
-          "2026-03-11",
-          "2026-03-12"
-        ],
-        [
-          "2026-03-21",
-          "2026-03-23"
-        ],
-        [
-          "2026-03-25",
-          "2026-03-25"
-        ],
-        [
-          "2026-03-28",
-          "2026-03-28"
-        ],
-        [
-          "2026-03-31",
-          "2026-04-01"
-        ],
-        [
-          "2026-04-03",
-          "2026-04-04"
-        ],
-        [
-          "2026-04-06",
-          "2026-04-06"
-        ],
-        [
-          "2026-04-10",
-          "2026-04-10"
-        ],
-        [
-          "2026-04-14",
-          "2026-04-15"
-        ],
-        [
-          "2026-04-21",
-          "2026-04-21"
-        ],
-        [
-          "2026-04-23",
-          "2026-04-23"
-        ],
-        [
-          "2026-05-11",
-          "2026-05-17"
-        ],
-        [
-          "2026-05-20",
-          "2026-05-20"
-        ],
-        [
-          "2026-05-24",
-          "2026-05-28"
-        ],
-        [
-          "2026-05-30",
-          "2026-06-14"
-        ],
-        [
-          "2026-06-19",
-          "2026-06-19"
-        ],
-        [
-          "2026-06-22",
-          "2026-06-24"
-        ],
-        [
-          "2026-06-27",
-          "2026-07-10"
-        ],
-        [
-          "2026-07-12",
-          "2026-07-22"
-        ],
-        [
-          "2026-07-24",
-          "2026-08-01"
-        ],
-        [
-          "2026-08-03",
-          "2026-08-30"
-        ],
-        [
-          "2026-09-05",
-          "2026-09-05"
-        ],
-        [
-          "2026-09-08",
-          "2026-09-09"
-        ],
-        [
-          "2026-09-12",
-          "2026-10-09"
-        ],
-        [
-          "2026-10-13",
-          "2026-10-14"
-        ],
-        [
-          "2026-10-16",
-          "2026-11-30"
-        ]
-      ],
-      "country": "US",
-      "dataset": "targeting",
-      "dated_asset_count": 870,
-      "expected_data_date": "2026-12-01",
-      "lag_days": 1,
-      "latest_asset_name": "2026-11-30.parquet",
-      "latest_asset_size": 1337367,
-      "latest_asset_updated_at": "2026-12-02T08:44:23Z",
-      "latest_data_date": "2026-11-30",
-      "release_sources": [
-        {
-          "dated_asset_count": 870,
-          "html_url": "https://github.com/favstats/meta_ad_targeting/releases/tag/US-last_7_days",
-          "latest_data_date": "2026-11-30",
-          "repo": "favstats/meta_ad_targeting",
-          "tag": "US-last_7_days"
-        }
-      ],
-      "release_url": "https://github.com/favstats/meta_ad_targeting/releases/tag/US-last_7_days",
-      "repo_sources": [
-        "favstats/meta_ad_targeting"
-      ],
-      "source_available_ranges": [
-        [
-          "2022-01-01",
-          "2022-03-05"
-        ],
-        [
-          "2022-03-07",
-          "2022-03-16"
-        ],
-        [
-          "2022-03-20",
-          "2022-04-21"
-        ],
-        [
-          "2022-04-27",
-          "2022-05-01"
-        ],
-        [
-          "2022-05-03",
-          "2022-06-23"
-        ],
-        [
-          "2022-06-25",
-          "2023-03-05"
-        ],
-        [
-          "2023-03-07",
-          "2023-05-11"
-        ],
-        [
-          "2023-05-13",
-          "2025-03-04"
-        ],
-        [
-          "2025-07-06",
-          "2026-11-17"
-        ],
-        [
-          "2026-11-19",
-          "2026-12-01"
-        ]
-      ],
-      "source_dated_asset_count": 1659,
-      "source_latest_data_date": "2026-12-01",
-      "source_repo_sources": [
-        "favstats/meta_ad_reports",
-        "favstats/meta_ad_reports2"
-      ],
-      "source_status": "fresh",
-      "status": "behind_source",
-      "tag": "US-last_7_days",
-      "window": "last_7_days"
-    },
-    {
       "asset_count": 913,
       "available_ranges": [
         [
@@ -245747,6 +245308,456 @@
       "source_status": "lagging",
       "status": "fresh",
       "tag": "UG-last_7_days",
+      "window": "last_7_days"
+    },
+    {
+      "asset_count": 871,
+      "available_ranges": [
+        [
+          "2023-12-07",
+          "2023-12-08"
+        ],
+        [
+          "2023-12-10",
+          "2023-12-22"
+        ],
+        [
+          "2023-12-26",
+          "2024-01-18"
+        ],
+        [
+          "2024-01-20",
+          "2024-02-20"
+        ],
+        [
+          "2024-02-22",
+          "2024-02-22"
+        ],
+        [
+          "2024-02-25",
+          "2024-02-27"
+        ],
+        [
+          "2024-03-06",
+          "2024-03-21"
+        ],
+        [
+          "2024-03-23",
+          "2024-03-24"
+        ],
+        [
+          "2024-03-26",
+          "2024-04-28"
+        ],
+        [
+          "2024-05-01",
+          "2024-05-27"
+        ],
+        [
+          "2024-05-29",
+          "2024-06-23"
+        ],
+        [
+          "2024-07-01",
+          "2024-07-13"
+        ],
+        [
+          "2024-07-15",
+          "2024-07-17"
+        ],
+        [
+          "2024-07-19",
+          "2024-07-19"
+        ],
+        [
+          "2024-07-21",
+          "2024-08-07"
+        ],
+        [
+          "2024-08-13",
+          "2024-08-14"
+        ],
+        [
+          "2024-08-18",
+          "2024-08-19"
+        ],
+        [
+          "2024-08-24",
+          "2024-08-24"
+        ],
+        [
+          "2024-08-27",
+          "2024-08-27"
+        ],
+        [
+          "2024-08-31",
+          "2024-08-31"
+        ],
+        [
+          "2024-09-03",
+          "2024-09-03"
+        ],
+        [
+          "2024-09-07",
+          "2024-09-10"
+        ],
+        [
+          "2024-09-19",
+          "2024-09-25"
+        ],
+        [
+          "2024-09-28",
+          "2024-10-12"
+        ],
+        [
+          "2024-10-14",
+          "2024-10-14"
+        ],
+        [
+          "2024-10-16",
+          "2024-11-12"
+        ],
+        [
+          "2024-11-15",
+          "2024-11-15"
+        ],
+        [
+          "2024-11-18",
+          "2024-11-18"
+        ],
+        [
+          "2024-11-23",
+          "2024-12-27"
+        ],
+        [
+          "2024-12-29",
+          "2025-01-01"
+        ],
+        [
+          "2025-01-04",
+          "2025-01-23"
+        ],
+        [
+          "2025-01-25",
+          "2025-03-04"
+        ],
+        [
+          "2025-03-06",
+          "2025-03-06"
+        ],
+        [
+          "2025-03-08",
+          "2025-03-26"
+        ],
+        [
+          "2025-03-28",
+          "2025-04-07"
+        ],
+        [
+          "2025-04-09",
+          "2025-04-10"
+        ],
+        [
+          "2025-04-12",
+          "2025-04-17"
+        ],
+        [
+          "2025-04-19",
+          "2025-04-27"
+        ],
+        [
+          "2025-05-04",
+          "2025-05-09"
+        ],
+        [
+          "2025-05-12",
+          "2025-05-15"
+        ],
+        [
+          "2025-05-17",
+          "2025-05-18"
+        ],
+        [
+          "2025-05-21",
+          "2025-05-21"
+        ],
+        [
+          "2025-05-27",
+          "2025-05-29"
+        ],
+        [
+          "2025-05-31",
+          "2025-06-01"
+        ],
+        [
+          "2025-06-04",
+          "2025-06-06"
+        ],
+        [
+          "2025-06-08",
+          "2025-06-09"
+        ],
+        [
+          "2025-06-12",
+          "2025-06-13"
+        ],
+        [
+          "2025-06-16",
+          "2025-06-16"
+        ],
+        [
+          "2025-06-18",
+          "2025-06-19"
+        ],
+        [
+          "2025-06-21",
+          "2025-06-25"
+        ],
+        [
+          "2025-06-27",
+          "2025-06-30"
+        ],
+        [
+          "2025-07-02",
+          "2025-07-06"
+        ],
+        [
+          "2025-07-09",
+          "2025-07-09"
+        ],
+        [
+          "2025-07-11",
+          "2025-07-11"
+        ],
+        [
+          "2025-07-18",
+          "2025-07-18"
+        ],
+        [
+          "2025-07-20",
+          "2025-07-25"
+        ],
+        [
+          "2025-08-03",
+          "2025-09-07"
+        ],
+        [
+          "2025-09-12",
+          "2025-10-27"
+        ],
+        [
+          "2025-10-29",
+          "2025-10-29"
+        ],
+        [
+          "2025-11-02",
+          "2025-11-04"
+        ],
+        [
+          "2025-11-06",
+          "2025-11-15"
+        ],
+        [
+          "2025-11-17",
+          "2026-02-19"
+        ],
+        [
+          "2026-02-22",
+          "2026-03-01"
+        ],
+        [
+          "2026-03-05",
+          "2026-03-05"
+        ],
+        [
+          "2026-03-07",
+          "2026-03-08"
+        ],
+        [
+          "2026-03-11",
+          "2026-03-12"
+        ],
+        [
+          "2026-03-21",
+          "2026-03-23"
+        ],
+        [
+          "2026-03-25",
+          "2026-03-25"
+        ],
+        [
+          "2026-03-28",
+          "2026-03-28"
+        ],
+        [
+          "2026-03-31",
+          "2026-04-01"
+        ],
+        [
+          "2026-04-03",
+          "2026-04-04"
+        ],
+        [
+          "2026-04-06",
+          "2026-04-06"
+        ],
+        [
+          "2026-04-10",
+          "2026-04-10"
+        ],
+        [
+          "2026-04-14",
+          "2026-04-15"
+        ],
+        [
+          "2026-04-21",
+          "2026-04-21"
+        ],
+        [
+          "2026-04-23",
+          "2026-04-23"
+        ],
+        [
+          "2026-05-11",
+          "2026-05-17"
+        ],
+        [
+          "2026-05-20",
+          "2026-05-20"
+        ],
+        [
+          "2026-05-24",
+          "2026-05-28"
+        ],
+        [
+          "2026-05-30",
+          "2026-06-14"
+        ],
+        [
+          "2026-06-19",
+          "2026-06-19"
+        ],
+        [
+          "2026-06-22",
+          "2026-06-24"
+        ],
+        [
+          "2026-06-27",
+          "2026-07-10"
+        ],
+        [
+          "2026-07-12",
+          "2026-07-22"
+        ],
+        [
+          "2026-07-24",
+          "2026-08-01"
+        ],
+        [
+          "2026-08-03",
+          "2026-08-30"
+        ],
+        [
+          "2026-09-05",
+          "2026-09-05"
+        ],
+        [
+          "2026-09-08",
+          "2026-09-09"
+        ],
+        [
+          "2026-09-12",
+          "2026-10-09"
+        ],
+        [
+          "2026-10-13",
+          "2026-10-14"
+        ],
+        [
+          "2026-10-16",
+          "2026-12-01"
+        ]
+      ],
+      "country": "US",
+      "dataset": "targeting",
+      "dated_asset_count": 871,
+      "expected_data_date": "2026-12-01",
+      "lag_days": 0,
+      "latest_asset_name": "2026-12-01.parquet",
+      "latest_asset_size": 1928955,
+      "latest_asset_updated_at": "2026-12-03T14:09:43Z",
+      "latest_data_date": "2026-12-01",
+      "release_sources": [
+        {
+          "dated_asset_count": 870,
+          "html_url": "https://github.com/favstats/meta_ad_targeting/releases/tag/US-last_7_days",
+          "latest_data_date": "2026-11-30",
+          "repo": "favstats/meta_ad_targeting",
+          "tag": "US-last_7_days"
+        },
+        {
+          "dated_asset_count": 1,
+          "html_url": "https://github.com/favstats/meta_ad_targeting/releases/tag/US-last_7_days-2026",
+          "latest_data_date": "2026-12-01",
+          "repo": "favstats/meta_ad_targeting",
+          "tag": "US-last_7_days-2026"
+        }
+      ],
+      "release_url": "https://github.com/favstats/meta_ad_targeting/releases/tag/US-last_7_days-2026",
+      "repo_sources": [
+        "favstats/meta_ad_targeting"
+      ],
+      "source_available_ranges": [
+        [
+          "2022-01-01",
+          "2022-03-05"
+        ],
+        [
+          "2022-03-07",
+          "2022-03-16"
+        ],
+        [
+          "2022-03-20",
+          "2022-04-21"
+        ],
+        [
+          "2022-04-27",
+          "2022-05-01"
+        ],
+        [
+          "2022-05-03",
+          "2022-06-23"
+        ],
+        [
+          "2022-06-25",
+          "2023-03-05"
+        ],
+        [
+          "2023-03-07",
+          "2023-05-11"
+        ],
+        [
+          "2023-05-13",
+          "2025-03-04"
+        ],
+        [
+          "2025-07-06",
+          "2026-11-17"
+        ],
+        [
+          "2026-11-19",
+          "2026-12-01"
+        ]
+      ],
+      "source_dated_asset_count": 1659,
+      "source_latest_data_date": "2026-12-01",
+      "source_repo_sources": [
+        "favstats/meta_ad_reports",
+        "favstats/meta_ad_reports2"
+      ],
+      "source_status": "fresh",
+      "status": "fresh",
+      "tag": "US-last_7_days",
       "window": "last_7_days"
     },
     {
@@ -330293,22 +330304,6 @@
             "status": "lagging"
           },
           {
-            "country": "GB",
-            "latest_data_date": "2026-11-17",
-            "missing_days": 13,
-            "missing_ranges": [
-              [
-                "2026-11-18",
-                "2026-11-30"
-              ]
-            ],
-            "repo_sources": [
-              "favstats/meta_ad_reports",
-              "favstats/meta_ad_reports2"
-            ],
-            "status": "lagging"
-          },
-          {
             "country": "GD",
             "latest_data_date": "2026-11-17",
             "missing_days": 13,
@@ -330515,6 +330510,22 @@
               "favstats/meta_ad_reports2"
             ],
             "status": "lagging"
+          },
+          {
+            "country": "ID",
+            "latest_data_date": "2026-11-17",
+            "missing_days": 13,
+            "missing_ranges": [
+              [
+                "2026-11-18",
+                "2026-11-30"
+              ]
+            ],
+            "repo_sources": [
+              "favstats/meta_ad_reports",
+              "favstats/meta_ad_reports2"
+            ],
+            "status": "lagging"
           }
         ],
         "top_dates": [
@@ -330524,55 +330535,55 @@
           },
           {
             "date": "2026-11-19",
-            "missing_countries": 62
+            "missing_countries": 61
           },
           {
             "date": "2026-11-26",
-            "missing_countries": 62
+            "missing_countries": 61
           },
           {
             "date": "2026-11-27",
-            "missing_countries": 62
+            "missing_countries": 61
           },
           {
             "date": "2026-11-28",
-            "missing_countries": 62
+            "missing_countries": 61
           },
           {
             "date": "2026-11-29",
-            "missing_countries": 62
+            "missing_countries": 61
           },
           {
             "date": "2026-11-30",
-            "missing_countries": 62
+            "missing_countries": 61
           },
           {
             "date": "2026-11-20",
-            "missing_countries": 61
+            "missing_countries": 60
           },
           {
             "date": "2026-11-21",
-            "missing_countries": 61
+            "missing_countries": 60
           },
           {
             "date": "2026-11-22",
-            "missing_countries": 61
+            "missing_countries": 60
           },
           {
             "date": "2026-11-23",
-            "missing_countries": 61
+            "missing_countries": 60
           },
           {
             "date": "2026-11-24",
-            "missing_countries": 61
+            "missing_countries": 60
           }
         ],
-        "total_missing_days": 844,
+        "total_missing_days": 832,
         "window": "lifelong"
       }
     ]
   },
-  "generated_at": "2026-12-03T14:02:57Z",
+  "generated_at": "2026-12-03T14:24:44Z",
   "note": "GitHub-only coverage: release assets and workflow run metadata; no Meta endpoints are called.",
   "repos": {
     "reports": [
@@ -330635,8 +330646,8 @@
       "expected_data_date": "2026-12-01",
       "status_counts": {
         "empty_release": 5,
-        "fresh": 125,
-        "lagging": 74
+        "fresh": 126,
+        "lagging": 73
       },
       "total": 204,
       "window": "lifelong"
@@ -330668,8 +330679,8 @@
       "dataset": "targeting",
       "expected_data_date": "2026-12-01",
       "status_counts": {
-        "behind_source": 16,
-        "fresh": 183,
+        "behind_source": 15,
+        "fresh": 184,
         "skipped_no_source": 5
       },
       "total": 204,
@@ -330956,14 +330967,24 @@
       "workflow": "reports90.yml"
     },
     {
-      "conclusion": "failure",
-      "created_at": "2026-12-03T06:09:20Z",
+      "conclusion": "success",
+      "created_at": "2026-12-03T14:04:27Z",
       "dataset": "reports",
-      "event": "schedule",
-      "head_sha": "13ed1ef875c92363cdeae170c3abb416d30ed6c5",
-      "html_url": "https://github.com/favstats/meta_ad_reports2/actions/runs/47047866185",
+      "event": "workflow_dispatch",
+      "head_sha": "3cd13753ffe2997e92f017edfc5072de4c92f872",
+      "html_url": "https://github.com/favstats/meta_ad_reports2/actions/runs/47122538395",
       "label": "Reports Lifelong",
       "recent_runs": [
+        {
+          "conclusion": "success",
+          "created_at": "2026-12-03T14:04:27Z",
+          "database_id": null,
+          "event": "workflow_dispatch",
+          "head_sha": "3cd13753ffe2997e92f017edfc5072de4c92f872",
+          "html_url": "https://github.com/favstats/meta_ad_reports2/actions/runs/47122538395",
+          "status": "completed",
+          "updated_at": "2026-12-03T14:07:40Z"
+        },
         {
           "conclusion": "failure",
           "created_at": "2026-12-03T06:09:20Z",
@@ -331003,27 +331024,17 @@
           "html_url": "https://github.com/favstats/meta_ad_reports2/actions/runs/46598870346",
           "status": "completed",
           "updated_at": "2026-12-01T09:36:57Z"
-        },
-        {
-          "conclusion": "failure",
-          "created_at": "2026-11-30T16:32:25Z",
-          "database_id": null,
-          "event": "schedule",
-          "head_sha": "243b158d2f20f28f211f8cccdc8608bf5fe856fe",
-          "html_url": "https://github.com/favstats/meta_ad_reports2/actions/runs/46463058343",
-          "status": "completed",
-          "updated_at": "2026-11-30T18:22:03Z"
         }
       ],
       "repo": "favstats/meta_ad_reports2",
       "state": "active",
       "status": "completed",
-      "updated_at": "2026-12-03T07:37:39Z",
+      "updated_at": "2026-12-03T14:07:40Z",
       "window": "lifelong",
       "workflow": "reportslifelong.yml"
     },
     {
-      "conclusion": null,
+      "conclusion": "success",
       "created_at": "2026-12-03T09:47:40Z",
       "dataset": "targeting",
       "event": "schedule",
@@ -331032,14 +331043,14 @@
       "label": "Targeting 7",
       "recent_runs": [
         {
-          "conclusion": null,
+          "conclusion": "success",
           "created_at": "2026-12-03T09:47:40Z",
           "database_id": null,
           "event": "schedule",
           "head_sha": "d4196cd60c8f0561c0c3f7e347093e89ed37837f",
           "html_url": "https://github.com/favstats/meta_ad_targeting/actions/runs/47079559927",
-          "status": "in_progress",
-          "updated_at": "2026-12-03T10:51:29Z"
+          "status": "completed",
+          "updated_at": "2026-12-03T14:09:49Z"
         },
         {
           "conclusion": "success",
@@ -331084,8 +331095,8 @@
       ],
       "repo": "favstats/meta_ad_targeting",
       "state": "active",
-      "status": "in_progress",
-      "updated_at": "2026-12-03T10:51:29Z",
+      "status": "completed",
+      "updated_at": "2026-12-03T14:09:49Z",
       "window": "last_7_days",
       "workflow": "targeting7.yml"
     },
