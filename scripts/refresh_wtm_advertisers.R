@@ -7,13 +7,28 @@ suppressPackageStartupMessages({
 
 source("utils.R")
 
+mode <- Sys.getenv("WTM_MODE", "full_refresh")
+countries_arg <- trimws(Sys.getenv("WTM_COUNTRIES", "ALL"))
+
+if (identical(mode, "verify_private_store")) {
+  cat("=== Verify private WTM store mode (no WTM API call) ===\n")
+  ensure_release(
+    repo = "favstats/wtm_private",
+    tag = "WTM",
+    body = "Monthly WhoTargetsMe advertiser label snapshot shared across private scrapers."
+  )
+  d_de <- load_wtm_advertisers("DE")
+  if (is.null(d_de) || nrow(d_de) <= 1000) {
+    stop("Failed to verify private WTM snapshot load for DE (nrow = ", if (is.null(d_de)) "NULL" else nrow(d_de), ").")
+  }
+  cat("Verified private WTM store OK — DE rows:", nrow(d_de), "\n")
+  quit(save = "no", status = 0)
+}
+
 token <- Sys.getenv("WHO_TARGETS_TOKEN")
 if (!nzchar(token)) {
   stop("WHO_TARGETS_TOKEN is empty; cannot contact WhoTargetsMe API.")
 }
-
-mode <- Sys.getenv("WTM_MODE", "full_refresh")
-countries_arg <- trimws(Sys.getenv("WTM_COUNTRIES", "ALL"))
 
 default_countries <- c(
   "AD", "AL", "AM", "AR", "AT", "AU", "BA",
@@ -193,17 +208,11 @@ message(sprintf(
 ))
 
 arrow::write_parquet(combined, "wtm_advertisers.parquet")
-readr::write_csv(combined, "wtm_advertisers.csv")
 
 ensure_and_upload_release_asset(
   file_path = "wtm_advertisers.parquet",
-  repo = "favstats/meta_ad_targeting",
+  repo = "favstats/wtm_private",
   tag = "WTM",
-  body = "Monthly WhoTargetsMe advertiser label snapshot shared across scrapers."
+  body = "Monthly WhoTargetsMe advertiser label snapshot shared across private scrapers."
 )
-ensure_and_upload_release_asset(
-  file_path = "wtm_advertisers.csv",
-  repo = "favstats/meta_ad_targeting",
-  tag = "WTM",
-  body = "Monthly WhoTargetsMe advertiser label snapshot shared across scrapers."
-)
+unlink("wtm_advertisers.parquet")

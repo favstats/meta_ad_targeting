@@ -6,13 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Run mode (full_refresh or probe_only)"
+        description: "Run mode (full_refresh, probe_only, or verify_private_store)"
         required: false
         default: "full_refresh"
         type: choice
         options:
           - full_refresh
           - probe_only
+          - verify_private_store
       countries:
         description: "Comma-separated ISO2 codes or ALL"
         required: false

@@ -214,8 +214,8 @@ get_latest_report_seed <- function(cntry, repo = "favstats/meta_ad_reports2") {
   tibble::tibble()
 }
 
-#' Load WhoTargetsMe advertiser labels from the shared release asset (with local fallback).
-#' Never calls the WTM API directly; relies on the monthly release asset.
+#' Load WhoTargetsMe advertiser labels from the private shared release asset (with local fallback).
+#' Never calls the WTM API directly; relies on the monthly snapshot stored in favstats/wtm_private.
 load_wtm_advertisers <- function(cntry) {
   target_cc <- stringr::str_to_upper(as.character(cntry))
   cache_path <- file.path(tempdir(), "wtm_advertisers_release_cache.parquet")
@@ -224,14 +224,42 @@ load_wtm_advertisers <- function(cntry) {
   if (!file.exists(cache_path) && !file.exists(unavailable_flag)) {
     tmp_dl <- tempfile(fileext = ".parquet")
     tryCatch({
-      download.file(
-        "https://github.com/favstats/meta_ad_targeting/releases/download/WTM/wtm_advertisers.parquet",
-        destfile = tmp_dl,
-        mode = "wb",
-        quiet = TRUE
+      token <- Sys.getenv("GITHUB_PAT", unset = "")
+      if (!nzchar(token) && requireNamespace("gh", quietly = TRUE)) {
+        token <- tryCatch(as.character(gh::gh_token()), error = function(e) "")
+      }
+      if (!nzchar(token)) {
+        stop("GITHUB_PAT is empty; cannot download private WTM snapshot.")
+      }
+
+      rel <- gh::gh(
+        "GET /repos/:owner/:repo/releases/tags/:tag",
+        owner = "favstats",
+        repo = "wtm_private",
+        tag = "WTM",
+        .token = token,
+        .send_headers = c("Cache-Control" = "no-cache")
       )
+      assets <- rel$assets %||% list()
+      idx <- which(vapply(assets, function(a) identical(a$name, "wtm_advertisers.parquet"), logical(1)))
+      if (length(idx) == 0) {
+        stop("Asset wtm_advertisers.parquet not found in favstats/wtm_private release WTM.")
+      }
+      asset_id <- assets[[idx[1]]]$id
+      asset_url <- paste0("https://api.github.com/repos/favstats/wtm_private/releases/assets/", asset_id)
+
+      resp <- httr::GET(
+        asset_url,
+        httr::add_headers(
+          Authorization = paste("token", token),
+          Accept = "application/octet-stream"
+        ),
+        httr::write_disk(tmp_dl, overwrite = TRUE)
+      )
+      httr::stop_for_status(resp)
       file.copy(tmp_dl, cache_path, overwrite = TRUE)
     }, error = function(e) {
+      message("Warning: could not download private WTM snapshot: ", conditionMessage(e))
       try(writeLines("1", unavailable_flag), silent = TRUE)
     }, finally = {
       if (file.exists(tmp_dl)) unlink(tmp_dl)
