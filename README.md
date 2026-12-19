@@ -43,21 +43,21 @@ fetch audience targeting data directly from Meta’s GitHub releases.
 
 ## Key Features
 
--   **Automated Data Retrieval:** `get_targeting_db` from
-    [`metatargetr`](https://github.com/favstats/metatargetr) package
-    enables easy access to targeting datasets stored as `.parquet` files
-    on GitHub.
+- **Automated Data Retrieval:** `get_targeting_db` from
+  [`metatargetr`](https://github.com/favstats/metatargetr) package
+  enables easy access to targeting datasets stored as `.parquet` files
+  on GitHub.
 
--   **Support for Multiple Countries:** Retrieve data across a wide
-    range of countries using their ISO codes.
+- **Support for Multiple Countries:** Retrieve data across a wide range
+  of countries using their ISO codes.
 
--   **Custom Timeframes:** Specify timeframes (e.g., `LAST_30_DAYS`) to
-    tailor the analysis to specific periods.
+- **Custom Timeframes:** Specify timeframes (e.g., `LAST_30_DAYS`) to
+  tailor the analysis to specific periods.
 
--   **Data Cleaning and Integration:** Seamlessly combines data from
-    different sources, such as Meta’s reports and the
-    [PartyFacts](https://partyfacts.herokuapp.com/) database, into one
-    unified dataset.
+- **Data Cleaning and Integration:** Seamlessly combines data from
+  different sources, such as Meta’s reports and the
+  [PartyFacts](https://partyfacts.herokuapp.com/) database, into one
+  unified dataset.
 
 ## Example Use Case
 
@@ -73,6 +73,31 @@ A typical workflow might involve:
     ``` r
     latest_data <- get_targeting_db(the_cntry = "DE", tf = 30, ds = "2024-10-25")
     ```
+
+## Year-Sharded Releases (December 2026+)
+
+Starting December 2, 2026, targeting datasets are published under
+year-sharded GitHub release tags (`<ISO2>-last_<tf>_days-<year>`, for
+example `US-last_7_days-2026`, `US-last_30_days-2026`, and
+`US-last_90_days-2026`) to stay under GitHub’s 1,000-asset-per-release
+limit.
+
+- Legacy unsharded tags (for example `US-last_7_days`) stop around late
+  November 2026 (`2026-11-30.parquet` for `US-last_7_days` and
+  `US-last_90_days`, `2026-11-29.parquet` for `US-last_30_days`).
+- New daily files live under the `-<year>` tag (for example
+  `US-last_7_days-2026` starting at `2026-12-01.parquet`, and
+  `US-last_30_days-2026` starting at `2026-11-30.parquet`).
+- If you use `metatargetr`, upgrade to `v0.0.13` or later
+  (`remotes::install_github("favstats/metatargetr")` or
+  `remotes::install_github("favstats/metatargetr@v0.0.13")`).
+  `get_targeting_db()` and `get_targeting_metadata()` automatically
+  check both year-sharded and legacy tags.
+- If you download Parquet files directly via URL, use
+  `<ISO2>-last_<tf>_days-<year>/<YYYY-MM-DD>.parquet` for files archived
+  on or after December 2, 2026.
+- EU-27 countries are excluded from active targeting updates and remain
+  at their frozen archive snapshots.
 
 ------------------------------------------------------------------------
 
