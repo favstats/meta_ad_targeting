@@ -13,29 +13,34 @@
 <body>
 <header>
   <h1>Ad targeting archive</h1>
-  <nav aria-label="Views">
+  <nav aria-label="Stories">
     <button id="t-spend" data-lens="spend">Spend</button>
     <button id="t-advertisers" data-lens="advertisers">Advertisers</button>
     <button id="t-targeting" data-lens="targeting">Targeting</button>
     <button id="t-pipeline" data-lens="pipeline">Pipeline</button>
   </nav>
-  <div id="find">
-    <input id="q" type="search" placeholder="Find a country or advertiser" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hits" aria-label="Find a country or advertiser">
-    <ul id="hits" role="listbox" hidden></ul>
+  <div id="tools">
+    <button id="whenbtn" aria-expanded="false" aria-controls="time">Dates</button>
+    <button id="more" aria-expanded="false" aria-controls="side">Countries</button>
+    <div id="find">
+      <input id="q" type="search" placeholder="Find a country or advertiser" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hits" aria-label="Find a country or advertiser">
+      <ul id="hits" role="listbox" hidden></ul>
+    </div>
   </div>
 </header>
 <main>
-  <section id="stage" aria-label="Visualization">
-    <canvas id="gl" tabindex="0" role="img" aria-label="Globe of advertisers. Drag or use the arrow keys to turn it."></canvas>
+  <div id="stage">
+    <canvas id="gl" tabindex="0" role="img" aria-label="Globe of advertisers"></canvas>
     <div id="labels" aria-hidden="true"></div>
-    <div id="lead"><h2 id="head">Reading the archive</h2><p id="sub">Loading spending reports.</p></div>
+    <div id="scope" hidden></div>
     <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div>
-    <p id="note"></p>
+    <div id="tag" hidden></div>
     <div id="tip" role="status" hidden></div>
-  </section>
-  <aside id="side" aria-live="polite"></aside>
+  </div>
+  <div id="steps"><section class="step on"><div><h2>Reading the archive</h2><p class="sub">Loading spending reports.</p></div></section></div>
 </main>
-<section id="time" aria-label="Period">
+<aside id="side" tabindex="-1" aria-label="Figures" hidden></aside>
+<section id="time" aria-label="Dates" hidden>
   <div id="when">
     <div id="presets" role="group" aria-label="Latest days"></div>
     <div id="dates"><label for="from">From</label><input type="date" id="from"><label for="to">to</label><input type="date" id="to"><span id="len"></span></div>
@@ -45,9 +50,12 @@
     <canvas id="days"></canvas><span id="ribbonname"></span>
     <div id="win" tabindex="0" role="group" aria-label="Chosen period. Arrow keys move it by a day, with Shift by a week."><i id="hl" tabindex="0" role="slider"></i><i id="hr" tabindex="0" role="slider"></i></div>
   </div>
+  <button id="timeclose" aria-label="Close">×</button>
 </section>
 <script src="period.js"></script>
-<script src="place.js"></script>
+<script src="format.js"></script>
+<script src="shapes.js"></script>
+<script src="scenes.js"></script>
 <script src="timeline.js"></script>
 <script src="app.js"></script>
 </body>
