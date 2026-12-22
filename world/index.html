@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <title>Ad targeting archive</title>
 <meta name="description" content="Political and issue ad spending on Meta for any period, by country and advertiser. Built from the Meta Ad Library reports and targeting data.">
+<meta name="author" content="Fabio Votta">
+<link rel="canonical" href="https://favstats.github.io/meta_ad_targeting/world/">
+<meta property="og:type" content="website"><meta property="og:url" content="https://favstats.github.io/meta_ad_targeting/world/">
+<meta property="og:title" content="Ad targeting archive, by Fabio Votta">
+<meta property="og:description" content="Who pays for political ads on Meta, how much, and whom they aim at. Six scroll stories for any country and any dates.">
+<meta property="og:image" content="https://favstats.github.io/meta_ad_targeting/world/share.jpg"><meta property="og:image:alt" content="A globe made of dots, one for every political advertiser on Meta">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:creator" content="@favstats">
+<link rel="me" href="https://github.com/favstats"><link rel="me" href="https://bsky.app/profile/favstats.eu">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "Ad targeting archive", "url": "https://favstats.github.io/meta_ad_targeting/world/", "author": {"@type": "Person", "name": "Fabio Votta", "jobTitle": "Postdoctoral researcher in political communication", "affiliation": {"@type": "CollegeOrUniversity", "name": "University of Amsterdam"}, "url": "https://favstats.eu/", "sameAs": ["https://github.com/favstats", "https://bsky.app/profile/favstats.eu", "https://scholar.google.com/citations?user=ZAGacR0AAAAJ", "https://orcid.org/0000-0002-3143-5942", "https://www.linkedin.com/in/dr-fabio-votta-81a862131", "https://x.com/favstats"]}}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500;6..96,600&family=Schibsted+Grotesk:wght@400;500;600&display=swap">
@@ -18,10 +27,13 @@
     <button id="t-advertisers" data-lens="advertisers">Advertisers</button>
     <button id="t-targeting" data-lens="targeting">Targeting</button>
     <button id="t-pipeline" data-lens="pipeline">Pipeline</button>
+    <button id="t-alltime" data-lens="alltime">All time</button>
+    <button id="t-author" data-lens="author">Author</button>
   </nav>
   <div id="tools">
     <button id="whenbtn" aria-expanded="false" aria-controls="time">Dates</button>
     <button id="more" aria-expanded="false" aria-controls="side">Countries</button>
+    <button id="about" aria-expanded="false" aria-controls="side">About</button>
     <div id="find">
       <input id="q" type="search" placeholder="Find a country or advertiser" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="hits" aria-label="Find a country or advertiser">
       <ul id="hits" role="listbox" hidden></ul>
@@ -55,6 +67,7 @@
 <script src="period.js"></script>
 <script src="format.js"></script>
 <script src="shapes.js"></script>
+<script src="author.js"></script>
 <script src="scenes.js"></script>
 <script src="timeline.js"></script>
 <script src="app.js"></script>

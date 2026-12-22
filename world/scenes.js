@@ -1,4 +1,4 @@
-// The four stories. A scene has text and a place for every dot. Both come from the data at hand, so they
+// The six stories. A scene has text and a place for every dot. Both come from the data at hand, so they
 // follow the chosen dates, and the chosen country where that makes sense.
 //
 //   ok(x)          can this scene be told with the data there is?
@@ -8,7 +8,7 @@
 // x is the state app.js hands over: the points Pt, the indices in view `who`, the drawing box and so on.
 (root => {
   const node = typeof module == 'object' && module.exports;
-  const S = node ? require('./shapes.js') : root.Shapes, F = node ? require('./format.js') : root.Fmt, Period = node ? require('./period.js') : root.Period;
+  const S = node ? require('./shapes.js') : root.Shapes, F = node ? require('./format.js') : root.Fmt, Period = node ? require('./period.js') : root.Period, Author = node ? require('./author.js') : root.Author;
   const { usd, num, pc, pcw, cap, nth, list, n: count, times } = F;
   const INK = 0, BLUE = 1, ORANGE = 2, GREEN = 3, MUTE = 4, MARK = 5;
   const EU_STOP = '2025-10-06', EU = new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE GF GP MQ RE YT MF'.split(' '));
@@ -42,6 +42,108 @@
     for (let i = 0; i < x.N; i++) { const on = !only || only(i); S.put(out, i, 0, 0, (on || !only ? x.size[i] : 1.1) * (x.small ? .62 : 1), on ? .8 : .1); if (on && h !== undefined) hue[i * 2] = h }
     return [];
   };
+
+  // Clusters of equal dots, each worth `unit` of something: dollars, pages, ads, files. groups: {v, name, sub, hue}
+  function heaps(x, out, hue, groups, unit0) {
+    const total = groups.reduce((s, g) => s + g.v, 0), unit = unit0 || S.niceUnit(total / Math.min(x.shuffle.length * .96, x.small ? 9000 : 24000)); let n = 0;
+    free(x, hue);
+    return { unit, L: clusters(x, out, hue, groups.map(g => ({ ...g, ids: x.shuffle.slice(n, n += g.v > 0 ? Math.max(1, Math.round(g.v / unit)) : 0) })), { size: () => 3, max: 3 }) };
+  }
+
+  /* ---------- All time: what the lifelong reports add ---------- */
+  const lifeOf = x => x.life && (x.sel >= 0 ? x.life.countries[x.D.countries[x.sel].cc] : x.life.world), lasting = x => lifeOf(x)?.u > 0;
+  const nowU = x => x.sel >= 0 ? x.D.countries[x.sel].u : x.D.world.u;
+  const much = v => v >= 9.995e8 ? `$${(v / 1e9).toFixed(1)} billion` : usd(v), many = v => v >= 9.95e5 ? `${(v / 1e6).toFixed(1)} million` : num(v), fine = v => v < .1 ? +(v * 100).toPrecision(1) + '%' : pcw(v);
+  const recent = x => Math.abs(Period.between(x.per.to, x.life.end)) <= 45;   // is the chosen period about now?
+  const lifeNote = x => `Everything up to ${F.dmy(x.life.end)}. Meta’s archive starts in 2018, in many countries later. Amounts are converted at one day’s exchange rates, so older spending in countries with high inflation comes out too low.`;
+
+  const part = { id: 'share', drift: .4, mute: true,
+    ok: x => lasting(x) && nowU(x) >= 1000 && nowU(x) < lifeOf(x).u * .6 && x.per.to <= Period.addDays(x.life.end, 45),
+    text(x) { const l = lifeOf(x), u = nowU(x);
+      return { h: `${x.per.n == 1 ? 'One day' : `These ${num(x.per.n)} days`}${x.inn} made up ${fine(u / l.u)} of everything ever spent`, s: `All dots together are the ${much(l.u)} that political and issue ads have cost since Meta started counting. The bright core is the ${usd(u)} spent ${x.per.label}.`, n: `${this.unit ? `Each dot is now ${usd(this.unit)}. ` : ''}${lifeNote(x)}` } },
+    lay(x, out, hue) { const l = lifeOf(x), u = nowU(x), top = x.small ? 40 : 46, s = S.sun([u, l.u - u], x.shuffle, { ...x.box, y0: x.box.y0 + top }, out, x.small ? 14000 : 42000); this.unit = s.unit; paint(hue, s.core, MARK);
+      for (const i of [...s.core, ...s.rest]) hue[i * 2 + 1] = x.sel >= 0 ? x.sel : -9;
+      return [{ x: x.box.x0, y: x.box.y0, t: `This period, ${usd(u)}`, a: 'l', c: MARK }, { x: x.box.x0, y: x.box.y0 + 19, t: `Before and after, ${usd(l.u - u)}`, a: 'l', c: INK }] } };
+
+  const newcomers = { id: 'newcomers', drift: .4,
+    pick(x) { const { Pt } = x, all = Pt.life ? x.who.filter(i => Pt.u[i] > 0 && Pt.life[i] > 0) : []; return { all, fresh: all.filter(i => Pt.u[i] >= Pt.life[i] * .9), old: all.filter(i => Pt.u[i] <= Pt.life[i] * .1) } },
+    ok: x => !!x.Pt.life && lasting(x) && recent(x),
+    text(x) { const { all, fresh, old } = this.pick(x), u = money(x, all), t = named(x, fresh); if (all.length < 20 || fresh.length < 3 || !u) return few(x, all.length, 'exact amounts in both kinds of report');
+      return { h: `${cap(pcw(uniq(x, fresh) / uniq(x, all)))} of advertisers${x.inn} are newcomers`, s: `The further right a dot, the more this advertiser has spent in its life; the higher, the more in this period. On the edge sit ${count(uniq(x, fresh), 'advertiser')} for whom nearly all of it is new. They paid ${pcw(money(x, fresh) / u)} of the money${t !== undefined ? `, led by ${x.nm(t)}` : ''}. Old hands, with nine tenths of their spending behind them, paid ${pcw(money(x, old) / u)}.`, n: `Newcomers spent at least 90% of their lifetime total ${x.per.label}. Only advertisers with exact amounts are shown. ${lifeNote(x)}` } },
+    lay(x, out, hue) { const { Pt } = x, { all, fresh } = this.pick(x), b = x.box, x0 = b.x0 + 46, y1 = b.y1 - 40, top = l => Math.max(4, Math.log10(Math.max(1, ...l)) + .1), hi = i => i.reduce((a, q) => Math.max(a, q), 1), tx = top([hi(all.map(i => Pt.life[i]))]), ty = top([hi(all.map(i => Pt.u[i]))]);
+      const fx = v => x0 + (b.x1 - 12 - x0) * Math.min(1, Math.log10(Math.max(v, 1)) / tx), fy = v => y1 - (y1 - b.y0 - 14) * Math.log10(Math.max(v, 1)) / ty, j = (i, k) => (x.seed[i] * k % 1) - .5;
+      for (const i of all) S.put(out, i, fx(Pt.life[i]) + j(i, 7919) * 3, fy(Pt.u[i]) + j(i, 104729) * 3, x.size[i], .6); paint(hue, fresh, MARK);
+      const L = [1, 100, 1e4, 1e6, 1e8].flatMap(v => [...(Math.log10(v) <= tx ? [{ x: fx(v), y: b.y0 + 14, h: y1 - b.y0 - 8, line: true }, { x: fx(v), y: y1 + 7, s: v < 1e3 ? '$' + v : usd(v).replace('.0', ''), a: 'c' }] : []), ...(Math.log10(v) <= ty ? [{ x: x0 - 8, y: fy(v) - 9, s: v < 1e3 ? '$' + v : usd(v).replace('.0', ''), a: 'r' }] : [])]);
+      L.push({ x: (x0 + b.x1) / 2, y: y1 + 23, t: 'Spent in total', a: 'c' }, { x: b.x0, y: b.y0 - 6, t: 'Spent in this period', a: 'l' }); return L } };
+
+  const ever = { id: 'ever', globe: true, ok: lasting,
+    text(x) { const l = lifeOf(x); if (!lasting(x)) return { h: `No lifetime total${x.inn}`, s: x.life ? 'Meta’s lifelong report has no amounts for this place that can be turned into dollars.' : 'The lifelong reports are not part of this copy of the archive yet.', n: '' };
+      return { h: `Political ads${x.inn} have cost ${much(l.u)} so far`, s: `Meta started counting in 2018. Since then ${many(l.n)} pages${x.sel < 0 ? ` in ${Object.keys(x.life.countries).length} countries and territories` : ''} have run political or issue ads. The dots are the advertisers of the chosen dates. Here each of them has grown to everything it ever spent.`, n: lifeNote(x) } },
+    lay(x, out) { for (let i = 0; i < x.N; i++) S.put(out, i, 0, 0, (1.3 + Math.min(52, 23 * Math.sqrt(Math.max(0, x.Pt.life?.[i] ?? x.Pt.u[i]) / 2.5e7))) * (x.small ? .62 : 1), .8); return [] } };
+
+  const gone = { id: 'gone', drift: .4, mute: true, ok: x => lasting(x) && recent(x) && !!x.Pt.life,
+    split(x) { const l = lifeOf(x), on = Math.min(l.u, x.who.reduce((s, i) => s + Math.max(0, x.Pt.life[i]), 0)); return { on, off: l.u - on, all: l.u } },
+    text(x) { const q = this.split(x), eu = x.sel < 0 ? Object.keys(x.life.countries).reduce((s, cc) => s + (EU.has(cc) ? x.life.countries[cc].u : 0), 0) : 0;
+      return { h: `${cap(pcw(q.off / q.all))} of the money${x.inn} came from pages that are silent now`, s: `Only ${much(q.on)} of the ${much(q.all)} was paid by pages that also ran ads ${x.per.label}. Campaigns end, and many pages end with them.${eu && x.per.from >= EU_STOP ? ` The EU, where Meta no longer takes political ads, accounts for ${much(eu)}.` : ''}`, n: `${this.unit ? `Each dot is now ${usd(this.unit)}. ` : ''}Silent means: no ads in the chosen dates. ${lifeNote(x)}` } },
+    lay(x, out, hue) { const q = this.split(x), h = heaps(x, out, hue, [{ v: q.off, name: 'Silent now', sub: usd(q.off), hue: MUTE }, { v: q.on, name: 'Still advertising', sub: usd(q.on), hue: MARK }]); this.unit = h.unit; return h.L } };
+
+  const legends = { id: 'legends', mute: true, ok: x => lifeOf(x)?.top.u.length >= 3,
+    rows(x) { const t = lifeOf(x).top; return t.name.slice(0, 10).map((name, k) => { const ids = t.ids ? t.ids[k] : [t.id[k]], i = ids.map(d => x.at.get(d)).find(i => i !== undefined); return { name: name.replace(/\s+/g, ' ').trim() || 'an unnamed page', u: t.u[k], i, on: i !== undefined } }).filter(q => q.u >= NAMED) },
+    text(x) { const r = this.rows(x), still = recent(x) ? 'still ' : '', on = r.filter(q => q.on).length, m = r.findIndex(q => q.name == 'Meta'); if (r.length < 3) return few(x, r.length, 'spent $1,000 or more');
+      return { h: `No page has ever spent more${x.inn} than ${r[0].name}: ${usd(r[0].u)}`, s: `${r[1].name} comes second with ${usd(r[1].u)}, ${r[2].name} third with ${usd(r[2].u)}. ${on == r.length ? `All ${count(r.length, 'page')} shown here ${still}ran ads` : on ? `${cap(count(on, 'of the', 'of the'))} ${count(r.length, 'page')} shown here ${still}ran ads` : 'None of them ran ads'} ${x.per.label}.${m > 2 ? ` Meta’s own page is number ${m + 1}.` : ''}`, n: lifeNote(x) } },
+    lay(x, out, hue) { const r = this.rows(x), used = new Set(r.map(q => q.i)), spare = x.shuffle.filter(i => !used.has(i)).slice(0, 10), b = x.box, base = Math.sqrt((b.x1 - b.x0) * (b.y1 - b.y0) * .22 / r.reduce((s, q) => s + q.u, 0)), v = new Map(); r.forEach((q, k) => { q.d = q.i ?? spare[k]; v.set(q.d, q.u) });
+      const l = S.bubbles(r.map(q => ({ ids: [q.d], w: Math.min(150, Math.max(x.tw(q.name, true), x.tw(usd(q.u)))) + 6 })), i => base * Math.sqrt(v.get(i)), { ...b, y0: b.y0 + 38, y1: b.y1 - 36 }, out, { gap: 8, label: 36, max: 1.4 });
+      for (const i of x.who) if (!v.has(i)) { const s = x.seed[i], q = (s * 7919) % 1; S.put(out, i, b.x0 + s * (b.x1 - b.x0), b.y1 - 2 - q * q * 26, Math.min(4, x.size[i]), .3) }
+      for (const q of r) { hue[q.d * 2] = q.on ? MARK : MUTE; hue[q.d * 2 + 1] = x.sel >= 0 ? x.sel : -9 }
+      return [...l.map((p, k) => ({ x: p.x, y: p.y - p.r - 37, t: r[k].name, s: usd(r[k].u), a: 'c', w: 150 })), { x: b.x0, y: b.y0 - 6, t: 'Advertising in this period', a: 'l', c: MARK }, { x: b.x0, y: b.y0 + 13, t: 'Not advertising', a: 'l', c: MUTE }] } };
+
+  const nations = { id: 'nations', world: true, drift: .4, mute: true, ok: x => x.sel < 0 && lasting(x) && x.per.to >= EU_STOP,
+    rows: x => Object.entries(x.life.countries).map(([cc, l]) => ({ cc, u: l.u, name: x.D.countries.find(c => c.cc == cc)?.name || cc })).filter(q => q.u > 0).sort((a, b) => b.u - a.u),
+    text(x) { const r = this.rows(x), t = r.slice(0, 20), e = t.filter(q => EU.has(q.cc)), all = r.reduce((s, q) => s + q.u, 0);
+      return { h: `${cap(count(e.length, 'of the 20 biggest markets has', 'of the 20 biggest markets have'))} gone dark`, s: `Added up since the start, ${nameIn(t[0])} accounts for ${pcw(t[0].u / all)} of the money, followed by ${nameIn(t[1])} and ${nameIn(t[2])}. The blue clusters are EU countries. ${e[0].name} alone had reached ${usd(e[0].u)} when Meta stopped political ads there in October 2025.`, n: `${this.unit ? `Each dot is now ${usd(this.unit)}. ` : ''}${lifeNote(x)}` } },
+    lay(x, out, hue) { const r = this.rows(x), k = x.small ? 8 : 20, rest = r.slice(k), h = heaps(x, out, hue, [...r.slice(0, k).map(q => ({ v: q.u, name: q.name, sub: usd(q.u), hue: EU.has(q.cc) ? BLUE : INK })), { v: rest.reduce((s, q) => s + q.u, 0), name: `${rest.length} others`, sub: usd(rest.reduce((s, q) => s + q.u, 0)), hue: MUTE }]); this.unit = h.unit; return h.L } };
+
+  const RUNG = ['“100 or less”', 'Under $1,000', '$1,000 to $10,000', '$10,000 to $100,000', '$100,000 to $1M', '$1M or more'], OVER = ['', '$1', '$1,000', '$10,000', '$100,000', '$1 million'];
+  const ladder = { id: 'ladder', drift: .4, mute: true, ok: x => lasting(x) && lifeOf(x).n >= 200,
+    top(x) { const { n, u } = lifeOf(x).bins, all = u.reduce((a, b) => a + b, 0); let k = 6, a = 0, m = 0; while (k > 1 && m < all * .33) { k--; a += n[k]; m += u[k] } return { k, a, m: m / all } },
+    text(x) { const l = lifeOf(x), t = this.top(x), all = l.bins.n.reduce((a, b) => a + b, 0);
+      return { h: `${cap(count(t.a, 'page'))}${x.inn} paid ${pcw(t.m)} of everything`, s: `Now a dot stands for pages, sorted by what they spent in their life. The bright ones passed ${OVER[t.k]}. At the other end, ${pcw(l.bins.n[0] / all)} of the ${many(l.n)} pages never got beyond “100 or less”.`, n: `${this.unit ? `Each dot is ${this.unit == 1 ? 'one page' : num(this.unit) + ' pages'}. ` : ''}${lifeNote(x)}` } },
+    lay(x, out, hue) { const { n, u } = lifeOf(x).bins, t = this.top(x), h = heaps(x, out, hue, n.map((v, k) => ({ v, name: RUNG[k], sub: k ? `${num(v)} pages, ${usd(u[k])}` : `${num(v)} pages`, hue: k >= t.k ? MARK : k ? INK : MUTE })).filter(g => g.v)); this.unit = h.unit; return h.L } };
+
+  /* ---------- Sample ads: one per page, counted in a.json.gz ---------- */
+  const adsOf = x => { if (!x.ads) return null; const l = x.sel >= 0 ? [x.ads[x.D.countries[x.sel].cc]].filter(Boolean) : Object.values(x.ads); if (!l.length) return null;
+    const add = k => l.reduce((s, a) => a[k].map((v, i) => v + (s[i] || 0)), []), y = {}; for (const a of l) for (const k in a.years) y[k] = (y[k] || 0) + a.years[k];
+    return { n: l.reduce((s, a) => s + a.n, 0), places: l.length, button: add('button'), format: add('format'), app: add('app'), years: y } };
+  const adNote = (x, a, unit) => { const main = Object.keys(a.years).filter(k => a.years[k] >= a.n * .02).sort(); return `${unit ? `Each dot is ${unit == 1 ? 'one ad' : unit + ' ads'}. ` : ''}One ad each from ${num(a.n)} pages${x.sel < 0 ? ` in ${count(a.places, 'country', 'countries')}` : ''}, nearly all from ${main.length > 1 ? `${main[0]} ${main.length == 2 ? 'and' : 'to'} ${main[main.length - 1]}` : main[0]}. They have nothing to do with the chosen dates.` };
+  const sample = (id, key, names, hues, say) => ({ id, drift: .4, mute: true, ok: x => !!adsOf(x),
+    text(x) { const a = adsOf(x); return { ...say(x, a, k => pcw(a[key][k] / a.n)), n: adNote(x, a, this.unit) } },
+    lay(x, out, hue) { const a = adsOf(x), h = heaps(x, out, hue, a[key].map((v, k) => ({ v, name: names[k], sub: `${pc(v / a.n)} of ads`, hue: hues[k] })).filter(g => g.v)); this.unit = h.unit; return h.L } });
+  const format = sample('format', 'format', ['Picture', 'Video', 'Carousel', 'Several versions', 'Text only', 'Something else'], [INK, MARK, BLUE, ORANGE, MUTE, MUTE], (x, a, p) => { const pic = a.format[0] >= a.format[1];
+    return { h: `${cap(p(pic ? 0 : 1))} of sampled ads${x.inn} were ${pic ? 'a simple picture' : 'a video'}`, s: `So far this was about money. These dots are ads themselves, sorted by what people saw. ${cap(p(pic ? 1 : 0))} were ${pic ? 'videos' : 'simple pictures'}, ${p(2)} let people swipe through several cards. For ${p(3)}, Meta mixed the ad from several texts and images.` } });
+  const app = sample('app', 'app', ['Facebook and Instagram', 'Facebook only', 'Instagram only'], [INK, BLUE, MARK], (x, a, p) => ({ h: a.app[0] >= a.n / 2 ? `Most sampled ads${x.inn} ran on both apps` : `${cap(p(1))} of sampled ads${x.inn} ran on Facebook alone`, s: `${cap(p(0))} appeared on Facebook and Instagram, ${p(1)} on Facebook without Instagram, and ${p(2)} only on Instagram.` }));
+  const WHAT = ['No button', 'Learn more', 'Instagram profile', 'Send a message', 'WhatsApp', 'Like the page', 'Shop or book', 'Sign up', 'Donate', 'Something else'];
+  const button = sample('button', 'button', WHAT, [MUTE, INK, INK, INK, GREEN, INK, INK, INK, MARK, MUTE], (x, a, p) => { const best = a.button.map((v, k) => k).slice(1, 9).sort((i, j) => a.button[j] - a.button[i]), wa = x.ads.BR && x.ads.US && x.sel < 0 ? [x.ads.BR, x.ads.US].map(q => q.button[4] / q.n) : null;
+    return { h: `“${WHAT[best[0]]}” is the most common button${x.inn}`, s: `${cap(p(best[0]))} of the sampled ads carried it, ${p(best[1])} had “${WHAT[best[1]]}”. ${cap(p(0))} had no button at all, and ${p(8)} asked for a donation.${wa ? ` WhatsApp is a regional habit: ${pcw(wa[0])} of the ads from Brazil opened a chat there, ${fine(wa[1])} of those from the United States.` : ''}` } });
+
+  /* ---------- The author ---------- */
+  const free = (x, hue) => { for (let i = 0; i < x.shuffle.length; i++) hue[i * 2 + 1] = x.sel >= 0 ? x.sel : -9 };   // dots of no country, which stay bright when one is chosen
+  // Words written in dots. x.glyphs, from app.js, says where the letters are.
+  const sign = (x, out, hue, words) => { free(x, hue); const b = x.box, l = x.glyphs(words, b.x1 - b.x0 - 8, (b.y1 - b.y0) * .8, Math.min(x.shuffle.length, x.small ? 6000 : 15000)), X = (b.x0 + b.x1) / 2, Y = (b.y0 + b.y1) / 2;
+    l.at.forEach(([u, v], k) => { const i = x.shuffle[k]; S.put(out, i, X + u, Y + v, l.d * (.72 + .5 * x.seed[i]), .95); if (x.seed[i] * 7919 % 1 < .06) hue[i * 2] = MARK }); return [] };
+  // Drawings in a grid, each of them a link.
+  const board = (x, out, hue, kind, rows, cols) => { free(x, hue); const b = x.box, n = rows.length, C = x.small ? Math.min(cols, 3) : cols, R = Math.ceil(n / C), w = (b.x1 - b.x0) / C, h = (b.y1 - b.y0) / R, cap_ = x.small ? 40 : 62, s = Math.min(h - cap_ - (x.small ? 8 : 26), w * (kind == 'window' ? .74 : .82)), L = []; let k = 0;
+    const lines = rows.map((r, j) => S.icon(kind, b.x0 + w * (j % C + .5), b.y0 + h * Math.floor(j / C) + (h - cap_) / 2, s, j + 1)), long = lines.flat().reduce((t, l) => { for (let i = 1; i < l.length; i++) t += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]); return t }, 0), step = Math.max(x.small ? 1.9 : 2.3, long / (x.shuffle.length * .9));
+    rows.forEach((r, j) => { for (const [u, v] of S.along(lines[j], step)) { if (k >= x.shuffle.length) break; const i = x.shuffle[k++]; S.put(out, i, u, v, step * (.7 + .5 * x.seed[i]), .92); hue[i * 2] = INK }
+      const X = b.x0 + w * (j % C), Y = b.y0 + h * Math.floor(j / C); L.push({ link: r.url, x: X + 4, y: Y, w: w - 8, h: h - (x.small ? 2 : 10), top: (h - cap_) / 2 + s / 2 + (x.small ? 4 : 10), t: r.t, s: x.small ? '' : r.s }) });
+    return L };
+  const own = { world: true, mute: true, drift: .5, always: true };
+  const me = { ...own, id: 'name', play: true, links: true, text: x => ({ h: `${Author.name} made this archive`, s: Author.role, n: '' }), lay: (x, out, hue) => sign(x, out, hue, Author.name.split(' ')) };
+  const papers = { ...own, id: 'papers', text: () => ({ h: 'The research behind it', s: 'These papers ask who gets political ads, what they cost and what that does to campaigns. Click one to read it.', n: '' }), refs: Author.papers.map(p => [p[1], p[2], p[3]]), lay: (x, out, hue) => board(x, out, hue, 'paper', Author.papers.map(p => ({ t: p[0], s: p[2], url: p[3] })), 3) };
+  const packages = { ...own, id: 'packages', text: () => ({ h: 'R packages for everyone', s: 'The tools are free to use, including metatargetr, which collects and reads the data on this page. Click one to see it on GitHub.', n: '' }), refs: Author.packages, lay: (x, out, hue) => board(x, out, hue, 'hex', Author.packages.map(p => ({ t: p[0], s: p[1], url: p[2] })), 3) };
+  const trackers = { ...own, id: 'trackers', text: () => ({ h: 'Other trackers to explore', s: 'The CampAIgn Tracker, made with Simon Kruschinski, follows how parties use generative AI. The Dutch tracker shows where political money went after the ad ban.', n: '' }), refs: Author.trackers, lay: (x, out, hue) => board(x, out, hue, 'window', Author.trackers.map(p => ({ t: p[0], s: p[1], url: p[2] })), 2) };
+  const repos = { ...own, id: 'repos', drift: .3, ok: x => !!x.repos, rows: x => Object.entries(x.repos.years).sort((a, b) => a[0] - b[0]),
+    text(x) { const r = this.rows(x), n = r.reduce((s, q) => s + q[1], 0); return { h: `${num(n)} public projects on GitHub`, s: `Each dot is one repository, placed in the year it was started. ${r.find(q => q[0] == '2023')?.[1] > 100 ? Author.repoNote : ''}`.trim(), n: 'Copies of other people’s projects are not counted.' } },
+    lay(x, out, hue) { const r = this.rows(x), b = { ...x.box, y0: x.box.y0 + 30, y1: x.box.y1 - 24 }, s = S.stack(r.map(q => ({ parts: [{ v: q[1], hue: MARK }] })), x.shuffle, b, out, hue); free(x, hue); return r.flatMap((q, k) => [{ x: s.cols[k].x, y: b.y1 + 5, s: x.small ? '’' + q[0].slice(2) : q[0], a: 'c' }, { x: s.cols[k].x, y: s.cols[k].top - 21, t: num(q[1]), a: 'c' }]) } };
 
   /* ---------- Spend ---------- */
   const big = x => x.D.countries.map((c, i) => i).filter(i => x.D.countries[i].u > 0).sort((a, b) => x.D.countries[b].u - x.D.countries[a].u);
@@ -251,6 +353,11 @@
     lay(x, out, hue) { return clusters(x, out, hue, this.groups(x).shown.map((q, k) => ({ ...q, hue: k ? GREEN : MARK }))) } };
 
   /* ---------- Pipeline ---------- */
+  const SHELF = [['targeting last_7_days', '7-day targeting'], ['targeting last_30_days', '30-day targeting'], ['targeting last_90_days', '90-day targeting'], ['reports yesterday', 'Daily spending'], ['reports last_7_days', '7-day spending'], ['reports last_30_days', '30-day spending'], ['reports last_90_days', '90-day spending'], ['reports lifelong', 'Lifelong spending']];
+  const shelf = { id: 'shelves', world: true, drift: .4, mute: true, ok: x => !!x.health.archive.shelves,
+    text(x) { const s = x.health.archive.shelves, n = Object.values(s).reduce((a, b) => a + b, 0), m = x.meta || {};
+      return { h: `The whole archive: ${many(n)} files`, s: `Eight collections run side by side. Three record whom ads were aimed at, five record who spent how much.${m.info ? ` On top comes page info for ${num(m.info.known)} advertisers` : ''}${m.info && m.ads ? `, and sample ads of ${num(m.ads.n)} pages.` : m.info ? '.' : ''}`, n: `${this.unit ? `Each dot is ${num(this.unit)} files. ` : ''}One file holds one country on one day.` } },
+    lay(x, out, hue) { const s = x.health.archive.shelves, h = heaps(x, out, hue, SHELF.filter(([k]) => s[k]).map(([k, name], j) => ({ v: s[k], name, sub: `${num(s[k])} files`, hue: k[0] == 't' ? BLUE : ORANGE }))); this.unit = h.unit; return h.L } };
   const WIN = ['last_7_days', 'last_30_days', 'last_90_days'], WN = ['7-day files', '30-day files', '90-day files'], HUE = [INK, BLUE, ORANGE];
   const perMonth = x => { const m = new Map(), next = q => { const [y, k] = q.split('-').map(Number); return k == 12 ? `${y + 1}-01` : `${y}-${String(k + 1).padStart(2, '0')}` };
     for (const cc in x.health.files) { if (x.sel >= 0 && cc != x.D.countries[x.sel].cc) continue; WIN.forEach((w, k) => { for (const [a, z] of x.health.files[cc][w]?.r || []) for (let q = a.slice(0, 7); q <= z.slice(0, 7); q = next(q)) { const from = a > q + '-01' ? a : q + '-01', last = Period.addDays(next(q) + '-01', -1), to = z < last ? z : last; (m.get(q) ?? m.set(q, [0, 0, 0]).get(q))[k] += Period.between(from, to) + 1 } }) }
@@ -285,15 +392,17 @@
     lay(x, out, hue) { const k = new Set(known(x)), g = by(x, i => k.has(i) ? 0 : 1, 2); return clusters(x, out, hue, [{ ids: g[0], name: 'Page info known', sub: pair(x, g[0]), hue: GREEN }, { ids: g[1], name: 'Unknown', sub: pair(x, g[1]), hue: MUTE }]) } };
 
   // The steps that can be told now. Steps with too little data are left out, the first one always stays.
-  const MONEYLESS = new Set(['map', 'countries', 'person', 'amounts', 'disclaimer', 'growth', 'daily', 'paused', 'eu', 'months']);
+  const MONEYLESS = new Set(['ever', 'gone', 'ladder', 'format', 'app', 'button', 'shelves', 'map', 'countries', 'person', 'amounts', 'disclaimer', 'growth', 'daily', 'paused', 'eu', 'months']);
   const steps = (x, name) => { const poor = x.sel >= 0 && x.D.countries[x.sel].u < 1000;
-    return Stories[name].filter((s, k) => !k || s.end || (!s.ok || s.ok(x)) && !(poor && !MONEYLESS.has(s.id)) && !s.text(x).thin) };
+    return Stories[name].filter((s, k) => !k || s.end || s.always && (!s.ok || s.ok(x)) || (!s.ok || s.ok(x)) && !(poor && !MONEYLESS.has(s.id)) && !s.text(x).thin) };
 
   const Stories = {
-    spend: [map, countries, person, onePercent, ten, months, overtake, eu, everywhere, end('end1', 'Back on the map, it’s your turn', TURN)],
-    advertisers: [amounts, followers, age, renames, kinds, blue, bare, end('end2', 'Now look for someone you know', TURN)],
+    spend: [map, countries, person, onePercent, ten, months, overtake, eu, everywhere, part, end('end1', 'Back on the map, it’s your turn', TURN)],
+    advertisers: [amounts, newcomers, followers, age, renames, kinds, blue, bare, end('end2', 'Now look for someone you know', TURN)],
     targeting: [methods, gender, ages, places, keepout, interests, end('end3', 'Who is aiming at your country?', TURN)],
-    pipeline: [growth, daily, paused, coverage, end('end4', 'Every dot on this globe came out of those files', TURN)] };
-  const api = { Stories, steps, people, uniq, METHOD, KIND, EU, EU_STOP, WN, WIN, nameIn, euNote };
+    pipeline: [growth, shelf, daily, paused, coverage, end('end4', 'Every dot on this globe came out of those files', TURN)],
+    alltime: [ever, gone, legends, nations, ladder, format, app, button, { ...own, id: 'credits', end: true, links: true, play: true, text: () => ({ h: 'Who collected all this?', s: `${Author.role} The data, the code and the R packages are open to everyone.`, n: '' }), lay: (x, out, hue) => sign(x, out, hue, ['favstats']) }],
+    author: [me, papers, packages, trackers, repos, { ...end('end6', 'Use it, build on it, say hello', () => 'Everything on this page can be downloaded: the targeting files, the spending reports and the code. The R package metatargetr reads them in a few lines.'), refs: Author.data, links: true }] };
+  const api = { Stories, steps, people, uniq, METHOD, KIND, EU, EU_STOP, WN, WIN, nameIn, euNote, Author };
   if (typeof module == 'object' && module.exports) module.exports = api; else root.Scenes = api;
 })(globalThis);
