@@ -25,14 +25,19 @@ If `metatargetr` has been helpful to you, consider [supporting the project](http
 ## Dashboards
 
 - [World dashboard](https://favstats.github.io/meta_ad_targeting/world/):
-  who spends on political and issue ads, where, and how they target, for
-  any period you pick. Add `?from=2026-11-01&to=2026-11-30` or `?days=90`
-  to the address to link to a period.
+  four stories told while you scroll, about spending, advertisers, targeting
+  and the pipeline itself. One dot is one advertiser in one country, and it
+  flies from scene to scene. The text is written from the data, for any period
+  and any country you pick. Add `?from=2026-11-01&to=2026-11-30`, `?days=90`
+  or `?country=BR` to the address to link to a view.
 - [Coverage](https://favstats.github.io/meta_ad_targeting/): which files
   the archive holds.
 
 The world dashboard lives in `dashboard/`. The `World Dashboard` workflow
 prepares its data with `scripts/build_world_data.R` and publishes both.
+Followers, page age, old names and page types come from the `PageInfo` and
+`MetaPageInfos` releases and cover only part of the advertisers; the page says
+how many.
 
 ---
 

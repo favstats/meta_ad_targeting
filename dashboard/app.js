@@ -1,66 +1,48 @@
 {
-const {addDays,between,cover,combine,snapshots}=Period;
+const {addDays,between,cover,combine,snapshots}=Period,{usd,num,pc,dm,dmy,dmy2}=Fmt,{Stories,METHOD,EU,EU_STOP,WN,WIN}=Scenes;
 const $=s=>document.querySelector(s),root=document.documentElement;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const usd=v=>v>=1e9?'$'+(v/1e9).toFixed(1)+'B':v>=1e6?'$'+(v/1e6).toFixed(1)+'M':v>=1e4?'$'+Math.round(v/1e3)+'k':'$'+Math.round(v).toLocaleString('en');
-const num=v=>Math.round(v).toLocaleString('en'),pc=v=>v>0&&v<.01?'<1%':Math.round(v*100)+'%';
-const dm=d=>new Date(d+'T12:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'}),dmy2=d=>new Date(d+'T12:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
-const THE={US:1,GB:1,NL:1,PH:1,AE:1,BS:1,GM:1,CF:1,CD:1,DO:1,MV:1,SB:1,KM:1,MH:1,VI:1,VG:1,KY:1,TC:1,FK:1,FO:1,CK:1},inName=c=>(THE[c.cc]?'the ':'')+c.name;
-const EU_STOP='2025-10-06',EU=new Set('AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE GF GP MQ RE YT MF'.split(' '));
-const dmy=d=>new Date(d+'T12:00').toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
-const calm=matchMedia('(prefers-reduced-motion:reduce)');
-const LENS=['spend','advertisers','targeting','pipeline'],WIN=['last_7_days','last_30_days','last_90_days'],WN=['7-day files','30-day files','90-day files'];
-const METHOD=['Lookalike audiences','Custom audiences','Interests','Age, gender and place only','No targeting record'];
-const canvas=$('#gl'),stage=$('#stage'),labels=$('#labels'),tip=$('#tip'),side=$('#side');
+const calm=matchMedia('(prefers-reduced-motion:reduce)'),wide=matchMedia('(min-width:900px)');
+const NAMES=Object.keys(Stories),TITLE={spend:'Spend',advertisers:'Advertisers',targeting:'Targeting',pipeline:'Pipeline'};
+const KIND1=['Politician','Party or political group','Charity or cause','Government','News and media','Creator or public figure','Company or other page'];
+const canvas=$('#gl'),stage=$('#stage'),labels=$('#labels'),tip=$('#tip'),side=$('#side'),steps=$('#steps'),tag=$('#tag');
 const gl=canvas.getContext('webgl2',{antialias:true,alpha:true,premultipliedAlpha:true});
-let D,Pt,N=0,NP=0,META,HEALTH,PLACES,per=null,W=0,H=0,dpr=1,R=300,cx=0,cy=0,uv,order,cells;
-let lens=0,from=4,T=0,queued=-1,sel=-1,selAmt=0,pin=-1,ready=false,dirty=true;
-const view={lon:-60,lat:22,z:1,vx:0,vy:0,to:null,tz:1,idle:true};
+let D,Pt,N=0,NP=0,META,HEALTH,PLACES,PEOPLE,MONTHS=null,per=null,W=0,H=0,dpr=1,R=300,cx=0,cy=0,uv,size,seed,shuffle,order,at=new Map();
+let story=0,scenes=[],cache=new Map(),tops=[],p=0,goal=0,flight=null,active=-1,sel=-1,selAmt=0,pin=-1,info=false,aimed=false,cloud=[],zips=[],ready=false,dirty=true,box=null,now=0;
+const view={lon:-60,lat:22,z:1,vx:0,vy:0,to:null,tz:1,idle:true},still=()=>calm.matches||!gl;
 
-/* ---------- WebGL ---------- */
+/* ---------- WebGL: two scenes are on the card at a time, and every dot travels from one to the other ---------- */
 const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o));return o};
 const prog=(v,f)=>{const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,v));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
   const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const k=gl.getActiveUniform(p,i).name;u[k]=gl.getUniformLocation(p,k)}return{p,u}};
 const VS=`#version 300 es
 precision highp float;
-layout(location=0) in vec3 a0;   // place on the unit sphere
-layout(location=1) in vec2 a1;   // advertisers view, px (x<0: hidden)
-layout(location=2) in vec3 a2;   // targeting view, px + size
-layout(location=3) in vec4 a3;   // pipeline view, px + state + country
-layout(location=4) in vec4 a4;   // size, method, unused, country
-layout(location=5) in float a5;  // seed
-layout(location=6) in float a6;  // size in the period shown before
-uniform mat3 uM; uniform vec2 uC,uRes; uniform float uG,uR,uZ,uT,uDpr,uCell,uSel,uSelAmt,uPin; uniform int uFrom,uTo; uniform vec3 uPal[6];
+layout(location=0) in vec3 aGlobe;            // place on the unit sphere
+layout(location=1) in vec4 aA;                // x, y, size, alpha in the scene it leaves
+layout(location=2) in vec2 hA;                // colour, country
+layout(location=3) in vec4 aB;                // the same in the scene it goes to
+layout(location=4) in vec2 hB;
+layout(location=5) in float aSeed;
+uniform mat3 uM; uniform vec2 uC,uRes,uG,uD; uniform float uR,uZ,uT,uDpr,uSel,uSelAmt,uPin,uTime; uniform vec3 uPal[6];
 out vec4 vCol; out float vPx;
-vec4 place(int k){
-  float sz=mix(a6,a4.x,uG);
-  if(k!=3&&a4.y<0.)return vec4(uC,1.,0.);   // spare points, only used as file marks
-  if(k==0){vec3 p=uM*a0;return vec4(uC+vec2(p.x,-p.y)*uR,sz*uZ,smoothstep(0.,.16,p.z)*.8);}
-  if(k==1)return vec4(a1,sz,a1.x<0.?0.:.55);
-  if(k==2)return vec4(a2,a2.z>0.?.88:0.);
-  if(k==3)return vec4(a3.xy,a3.z>1.5?uCell*3.4:uCell,a3.z>.5?.9:0.);
-  float t=a5*6.2832*61.,r=uR*(1.12+.26*sin(t*7.02)*cos(t*.131));   // the rosette everything starts from
-  return vec4(uC+vec2(cos(t),sin(t))*r,1.3,.55);
+vec4 place(vec4 q,float globe){
+  if(globe<.5)return q;
+  vec3 v=uM*aGlobe;return vec4(uC+vec2(v.x,-v.y)*uR,q.z*uZ,q.w*smoothstep(0.,.16,v.z));
 }
-vec3 hue(int k){
-  if(k==0)return uPal[0];
-  if(k==2){int g=int(a4.y+.5);return g==0?uPal[1]:g==1?uPal[2]:g==2?uPal[3]:uPal[4];}
-  if(k==3)return a3.z>1.5?uPal[5]:uPal[0];
-  return uPal[0];
-}
-float keep(int k){float c=k==3?a3.w:a4.w;return uSel<0.||abs(c-uSel)<.5?1.:mix(1.,k==3?.16:.13,uSelAmt);}
+float keep(float c){return uSel<0.||abs(c-uSel)<.5?1.:mix(1.,.13,uSelAmt);}
 void main(){
-  vec4 a=place(uFrom),b=place(uTo);
-  if(b.w==0.)b.xy=a.xy; if(a.w==0.)a.xy=b.xy;
-  float t=clamp((uT-a5*.45)/.55,0.,1.);t=t<.5?4.*t*t*t:1.-pow(-2.*t+2.,3.)/2.;
-  vec2 d=b.xy-a.xy,p=mix(a.xy,b.xy,t)+vec2(-d.y,d.x)*sin(3.14159*t)*.2*(a5-.35);
-  float s=mix(a.z,b.z,t),al=mix(a.w*keep(uFrom),b.w*keep(uTo),t);
-  vec3 c=mix(hue(uFrom),hue(uTo),t);
-  if(float(gl_VertexID)==uPin){c=uPal[5];al=max(al,step(.02,al));s=max(s,9.);}
-  float px=max(s*uDpr,1.);
+  vec4 a=place(aA,uG.x),b=place(aB,uG.y);
+  if(aB.w==0.)b.xy=a.xy; if(aA.w==0.)a.xy=b.xy;
+  float t=clamp((uT-aSeed*.45)/.55,0.,1.);t=t<.5?4.*t*t*t:1.-pow(-2.*t+2.,3.)/2.;
+  vec2 d=b.xy-a.xy,q=mix(a.xy,b.xy,t)+vec2(-d.y,d.x)*sin(3.14159*t)*.2*(aSeed-.35);
+  float s=mix(a.z,b.z,t),al=mix(a.w*keep(hA.y),b.w*keep(hB.y),t);
+  // while nothing else happens the dots float a little, the small ones most
+  q+=vec2(sin(uTime*.7+aSeed*57.),cos(uTime*.6+aSeed*91.))*mix(uD.x,uD.y,t)*1.5/(1.+s*.12);
+  vec3 c=mix(uPal[int(hA.x+.5)],uPal[int(hB.x+.5)],t);
+  if(float(gl_VertexID)==uPin&&al>.01){c=uPal[5];al=1.;s=max(s,10.);}
   if(al<.004){gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=1.;return;}
-  gl_Position=vec4(p.x/uRes.x*2.-1.,1.-p.y/uRes.y*2.,0.,1.);
-  gl_PointSize=px+1.;vPx=px;vCol=vec4(c,al);
+  float px=max(s*uDpr,1.);
+  gl_Position=vec4(q.x/uRes.x*2.-1.,1.-q.y/uRes.y*2.,0.,1.);gl_PointSize=px+1.;vPx=px;vCol=vec4(c,al);
 }`;
 const FS=`#version 300 es
 precision highp float; in vec4 vCol; in float vPx; out vec4 o;
@@ -74,9 +56,10 @@ void main(){vec2 q;if(a.z>1.5){q=uC+a.xy*uR;vA=a.w;}else{vec3 p=uM*a.xyz;q=uC+ve
  vA*=uVis;gl_Position=vec4(q.x/uRes.x*2.-1.,1.-q.y/uRes.y*2.,0.,1.);}`;
 const LF=`#version 300 es
 precision highp float; in float vA; uniform vec3 uInk; out vec4 o; void main(){o=vec4(uInk*vA,vA);}`;
-let dots,ink,vao,lvao,ln=0,buf={};
+let dots,ink,vao,lvao,ln=0,fixed={};
 const unit=(lo,la)=>{lo*=Math.PI/180;la*=Math.PI/180;return[Math.cos(la)*Math.cos(lo),Math.cos(la)*Math.sin(lo),Math.sin(la)]};
-const attr=(k,i,n,data)=>{gl.bindVertexArray(vao);buf[k]??=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf[k]);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,0,0)};
+const upload=(b,data)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b};
+const point=(i,n,b)=>{gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,0,0)};
 function engrave(land){
   const v=[];const seg=(a,b,w)=>v.push(...a,w,...b,w);
   for(const[a,b,y]of land.hatch){const n=Math.max(1,Math.ceil((b-a)/2));for(let i=0;i<n;i++)seg(unit(a+(b-a)*i/n,y),unit(a+(b-a)*(i+1)/n,y),.62)}
@@ -90,141 +73,164 @@ const rgb=k=>{const e=document.createElement('i');e.style.color=`var(--${k})`;do
 let pal=[];const paint=()=>{pal=['ink','la','cu','it','mute','mark'].flatMap(rgb);dirty=true;Ribbon.draw()};
 const rot=()=>{const l=view.lon*Math.PI/180,p=view.lat*Math.PI/180,sl=Math.sin(l),cl=Math.cos(l),sp=Math.sin(p),cp=Math.cos(p);return[-sl,cl,0,-sp*cl,-sp*sl,cp,cp*cl,cp*sl,sp]};
 
-/* ---------- Layouts ---------- */
-let foot=50,axis=[],groups=[],rowsF=[],grid=null;
-const small=()=>W<620;
-let texts=[];
-function layout(){
-  const b=stage.getBoundingClientRect(),moved=b.width!=W||b.height!=H;W=b.width;H=b.height;dpr=Math.min(devicePixelRatio||1,2);const cw=Math.round(W*dpr),ch=Math.round(H*dpr);if(canvas.width!=cw||canvas.height!=ch){canvas.width=cw;canvas.height=ch}
-  foot=Math.max(46,b.bottom-$('#note').getBoundingClientRect().top+10);const wide=W>760;
-  if(!lens||moved){R=Math.min(W*(wide?.335:.42),H*(wide?.41:.34));cx=wide?W-R*1.1-Math.max(10,(W-R*2.2-330)*.4):W/2;cy=wide?H*.52:Math.min(H-foot-R*1.09,H-R*1.1-62);
-    // The ring around the globe reaches 1.09 R. Other views have their own text, so the globe waits for its own.
-    const range=document.createRange(),near=(r,m)=>[r.left-b.left-m,r.top-b.top-m,r.right-b.left+m,r.bottom-b.top+m];
-    texts=['#head','#sub','#note'].flatMap(s=>{range.selectNodeContents($(s));return[...range.getClientRects()].map(r=>near(r,10))});
-    const zoom=$('#zoom').getBoundingClientRect(),c=Place.clearCircle(W,H,zoom.width?[...texts,near(zoom,4)]:texts,{x:cx,y:cy,r:R*1.09});cx=c.x;cy=c.y;R=c.r/1.09}
-  if(!D||!gl)return;const L=$('#lead').getBoundingClientRect(),top=Math.max(150,L.bottom-b.top+26);
-  layRank(top);layGroups(top);layFiles(top);if(ready){annotate();draw()}dirty=true;
+/* ---------- Scenes ---------- */
+const small=()=>!wide.matches,ruler=document.createElement('canvas').getContext('2d');
+const X={weight:u=>Math.sqrt(Math.max(0,u)/(5e4*per.n)),   // dot size shows spend per day, so periods of any length compare
+  tw:(t,bold)=>{ruler.font=`${bold?600:400} ${small()?12:13}px "Schibsted Grotesk",system-ui,sans-serif`;return ruler.measureText(t).width},
+  nm:i=>{const n=nameOf(Pt.id[i]);if(n===undefined)wantName(Pt.id[i]);return n===undefined?'…':n.replace(/\s+/g,' ').trim()||'an unnamed page'},listDays:l=>listDays(l)};
+function facts(){const all=X.N==N?X.all:X.all=Array.from({length:N},(_,i)=>i);
+  Object.assign(X,{Pt,N,D,per,sel,size,seed,shuffle,at,info,aimed,cloud,zips,box,small:small(),world:sel<0,people:PEOPLE,months:MONTHS,health:HEALTH,inn:sel>=0?' in '+Scenes.nameIn(D.countries[sel]):'',who:sel>=0?all.filter(i=>Pt.c[i]==sel):all});X.ents=Scenes.people(X)}
+function scene(k){
+  k=Math.max(0,Math.min(scenes.length-1,k));let s=cache.get(k);if(s)return s;
+  const f=scenes[k],out=new Float32Array(NP*4),hue=new Float32Array(NP*2);for(let i=0;i<NP;i++)hue[i*2+1]=i<N?Pt.c[i]:-9;
+  X.scene=f;const L=f.lay(X,out,hue),unit0=f._u;f._u=f.unit;s={out,hue,labels:L,globe:!!f.globe,drift:f.globe?.25:f.drift??1,cells:f.cells};
+  if(gl){s.b=upload(gl.createBuffer(),out);s.h=upload(gl.createBuffer(),hue)}
+  cache.set(k,s);if(f.unit&&f.unit!=unit0)write(k);return s;
 }
-function layRank(top){
-  const n=small()?12:18,rows=order.filter(i=>D.countries[i].n).slice(0,n),row={};rows.forEach((c,i)=>row[c]=i);
-  const x0=small()?126:190,x1=W-30,band=(x1-x0)*.16,y0=top+26,hh=(H-foot-6-y0)/(n+1),top10=Math.max(5,Math.log10(Math.max(1,...Pt.u.slice(0,1)))+.12),lx=u=>x0+band+18+(x1-x0-band-18)*Math.log10(Math.max(u,1))/top10;
-  axis={rows,x0,x1,band,y0,hh,lx,top10};const a=new Float32Array(NP*2).fill(-1);
-  for(let i=0;i<N;i++){const c=Pt.c[i];if(Pt.kind[i]==2)continue;const r=row[c]??n,s=seed[i],j=((s*7919%1)+(s*104729%1)+(s*1299709%1))/3-.5;
-    a[i*2]=Pt.kind[i]?x0+(s*15485863%1)*band:lx(Pt.u[i]);a[i*2+1]=y0+hh*(r+.5+j*1.05)}
-  rank=a;attr('rank',1,2,a);
+const drop=s=>{if(gl&&s?.b){gl.deleteBuffer(s.b);gl.deleteBuffer(s.h)}};
+const forget=()=>{for(const s of cache.values())drop(s);cache=new Map()};
+// What is on screen right now: two scenes and how far along.
+const ease=t=>t<.5?4*t*t*t:1-(-2*t+2)**3/2,clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+function pose(){
+  if(flight)return{A:flight.from,B:scene(flight.to),t:flight.t};
+  const a=Math.floor(p),f=p-a;if(f<.002||a>=scenes.length-1){const s=scene(Math.round(p));return{A:s,B:s,t:1}}
+  return{A:scene(a),B:scene(a+1),t:f};
 }
-let rank,grp,fil,seed,size;
-const weight=u=>Math.sqrt(Math.max(0,u)/(5e4*per.n));   // dot size shows spend per day, so periods of any length compare
-function layGroups(top){
-  const ids=[[],[],[],[]];for(let i=0;i<N;i++)if(Pt.g[i]<4)ids[Pt.g[i]].push(i);   // points arrive sorted by spend
-  const ds=i=>.95+58*weight(Pt.u[i]),area=ids.map(l=>l.reduce((s,i)=>s+ds(i)**2*1.32,0)),rad=area.map(a=>Math.sqrt(a/Math.PI));
-  const aw=W-32,ah=H-top-foot,lab=66,opt=[...(small()?[]:[[[0,1,2,3]]]),[[0,1],[2,3]]].map(rs=>{const w=Math.max(...rs.map(r=>r.reduce((s,g)=>s+Math.max(rad[g]*2,0),0))),h=rs.reduce((s,r)=>s+Math.max(...r.map(g=>rad[g]*2)),0);return{rs,k:Math.min((aw-28*(rs[0].length-1))/w,(ah-lab*rs.length)/h)}});
-  const o=opt.sort((a,b)=>b.k-a.k)[0],k=Math.min(o.k,1.55),a=new Float32Array(NP*3);groups=[];let y=top;
-  const used=o.rs.reduce((s,r)=>s+Math.max(...r.map(g=>rad[g]*2))*k+lab,0);y+=Math.max(0,(ah-used)/2);
-  for(const r of o.rs){const hh=Math.max(...r.map(g=>rad[g]*2))*k,tw=r.reduce((s,g)=>s+rad[g]*2*k,0),gap=(aw-tw)/r.length;let x=16+gap/2;
-    for(const g of r){const q=rad[g]*k,X=x+q,Y=y+lab+hh/2;groups[g]={x:X,y:Y,r:q};x+=q*2+gap;let cum=0,A0=0;ids[g].forEach((i,n)=>{const d=ds(i)*k,A=d*d*1.32;A0||=A;const rr=Math.sqrt(Math.max(0,cum+A*.5-A0*.5)/Math.PI),t=n*2.399963;cum+=A;a[i*3]=X+Math.cos(t)*rr;a[i*3+1]=Y+Math.sin(t)*rr;a[i*3+2]=d})}
-    y+=hh+lab}
-  grp=a;attr('grp',2,3,a);
+// Work out the next scene and the one before while nothing else is going on, so that scrolling never waits.
+const idle=window.requestIdleCallback||(f=>setTimeout(f,120));
+const ahead=k=>{for(const j of[k+1,k-1])idle(()=>{if(ready&&active==k&&scenes[j])scene(j)})};
+// The same path as in the shader, for one dot. Needed to pick dots, to tag one, and to start a flight from here.
+function spot(i,q,M){
+  const get=s=>{const o=s.out,j=i*4;if(!s.globe||i>=N)return[o[j],o[j+1],o[j+2],i>=N&&s.globe?0:o[j+3]];const a=uv[i*3],b=uv[i*3+1],c=uv[i*3+2],r=R*view.z,z=M[6]*a+M[7]*b+M[8]*c,e=clamp(z/.16);
+    return[cx+(M[0]*a+M[1]*b)*r,cy-(M[3]*a+M[4]*b+M[5]*c)*r,o[j+2]*zoomSize(),o[j+3]*e*e*(3-2*e)]};
+  const b=get(q.B);if(q.t>=1)return b;const a=get(q.A);if(!b[3]){b[0]=a[0];b[1]=a[1]}if(!a[3]){a[0]=b[0];a[1]=b[1]}
+  const t=ease(clamp((q.t-seed[i]*.45)/.55)),dx=b[0]-a[0],dy=b[1]-a[1],k=Math.sin(Math.PI*t)*.2*(seed[i]-.35);
+  return[a[0]+dx*t-dy*k,a[1]+dy*t+dx*k,a[2]+(b[2]-a[2])*t,a[3]+(b[3]-a[3])*t];
 }
-function layFiles(top){
-  const {act,late,off}=D.status;rowsF=[...act,...late,...off];
-  const x0=small()?16:24,gap=small()?12:30,pw=(W-x0-(small()?16:126)-gap*2)/3,days=Math.min(D.days.length,Math.floor(pw/2.5)),dx=pw/days,y0=top+44,g1=9,dy=(H-foot-y0-g1*2)/rowsF.length;
-  const yy=r=>y0+(r+.5)*dy+(r>=act.length?g1:0)+(r>=act.length+late.length?g1:0);grid={x0,gap,pw,days,dx,dy,y0,act:act.length,eu:late.length,no:off.length,yy};
-  const a=new Float32Array(NP*4);cells=[];const cut=D.days.length-days;
-  for(let w=0;w<3;w++)rowsF.forEach((c,r)=>{const b=D.files[c]?.[WIN[w]]?.b;if(b)for(let d=cut;d<b.length;d++)if(b[d]!='0')cells.push([w,r,d,c])});
-  cells.forEach((q,n)=>{const i=shuffle[n];if(i===undefined)return;a[i*4]=x0+q[0]*(pw+gap)+(q[2]-cut+.5)*dx;a[i*4+1]=yy(q[1]);a[i*4+2]=1;a[i*4+3]=q[3]});
-  grid.cell=Math.max(1.1,Math.min(dx*.82,dy*.82,4));grid.off=cut;fil=a;attr('fil',3,4,a);
-}
-let shuffle;
+const zoomSize=()=>Math.sqrt(view.z)*Math.min(1,R/300+.15);
+function snapshot(){const q=pose(),M=rot(),out=new Float32Array(NP*4),h=q.t<.5?q.A.hue:q.B.hue;for(let i=0;i<NP;i++){const s=spot(i,q,M);out[i*4]=s[0];out[i*4+1]=s[1];out[i*4+2]=s[2];out[i*4+3]=s[3]}return{out,hue:h.slice(),globe:false,drift:0}}
+// Leave from a snapshot and land on scene k, whatever happened to the scenes in between.
+function fly(from,k,secs=1.5){if(flight)drop(flight.from);if(still()){flight=null;p=goal=k;dirty=true;return}if(gl){from.b=upload(gl.createBuffer(),from.out);from.h=upload(gl.createBuffer(),from.hue)}flight={from,to:k,t:0,secs};dirty=true}
 
-/* ---------- Labels, headline ---------- */
-const act=()=>D.countries.filter(c=>c.n);
-let globe=[];
+/* ---------- Layout and steps ---------- */
+function layout(){
+  const b=stage.getBoundingClientRect();if(!b.width||!b.height)return;W=b.width;H=b.height;dpr=Math.min(devicePixelRatio||1,2);const cw=Math.round(W*dpr),ch=Math.round(H*dpr);if(canvas.width!=cw||canvas.height!=ch){canvas.width=cw;canvas.height=ch}
+  const s=small(),x0=s?14:Math.min(W*.4,24+parseFloat(getComputedStyle(steps).width))+28;box=s?{x0,y0:12,x1:W-14,y1:H-12}:{x0,y0:28,x1:W-28,y1:H-30};
+  R=Math.min((box.x1-box.x0)/2,(box.y1-box.y0)/2)/1.09;cx=(box.x0+box.x1)/2;cy=(box.y0+box.y1)/2;
+  forget();if(D){facts();measure();if(ready){show(true)}}dirty=true;
+}
+function measure(){const y=scrollY,line=stage.getBoundingClientRect();tops=[...steps.children].map(e=>e.getBoundingClientRect().top+y);const top=parseFloat(getComputedStyle(stage).top)||0;tops.line=small()?top+line.height:top;follow()}
+// Scroll position in steps: 2.5 is halfway between the third and the fourth.
+function follow(){if(!tops.length)return;const y=scrollY+tops.line+1;let k=0;while(k<tops.length-1&&tops[k+1]<=y)k++;const next=tops[k+1],pos=clamp(k+(next?(y-tops[k])/(next-tops[k]):0),0,tops.length-1);goal=Math.floor(pos)+Shapes.hold(pos%1);
+  root.style.setProperty('--done',tops.length>1?pos/(tops.length-1):0);dirty=true}
+const textOf=k=>{X.scene=scenes[k];return scenes[k].text(X)};
+function write(k){const e=steps.children[k];if(!e)return;const t=textOf(k);const set=(q,v)=>{const n=e.querySelector(q);if(n.textContent!=v)n.textContent=v;n.hidden=!v};set('h2',t.h);set('.sub',t.s);set('.note',t.n)}
+function chapters(keep){   // the text of one story, in the order the dots tell it
+  const id=keep?scenes[active]?.id:null;const all=Stories[NAMES[story]];scenes=Scenes.steps(X,NAMES[story]);X.cut=scenes.length<all.length-2;const next=NAMES[(story+1)%4];
+  steps.innerHTML=scenes.map((s,k)=>`<section class="step" data-k="${k}"><div><h2></h2><p class="sub"></p><p class="note"></p>${s.end?`<div class="act"><button data-do="countries">Pick a country</button><button data-do="dates">Change the dates</button><button data-do="next">Next story: ${TITLE[next]}</button></div>`:''}</div></section>`).join('');
+  scenes.forEach((s,k)=>write(k));const k=id?scenes.findIndex(s=>s.id==id):0;active=-1;return Math.max(0,k);
+}
+const stepTop=k=>tops[k]-tops.line;
+function show(again){   // labels and focus follow the step that is closest
+  const k=flight?flight.to:Math.round(p);if(k==active&&!again)return;active=k;[...steps.children].forEach((e,i)=>e.classList.toggle('on',i==k));
+  const s=scene(k),f=scenes[k];canvas.classList.toggle('flat',!s.globe);stage.classList.toggle('flat',!s.globe);canvas.setAttribute('aria-label',(s.globe?'Globe of advertisers. Drag or use the arrow keys to turn it. ':'')+textOf(k).h);hideTip();label(s);ahead(k);
+}
+function label(s){
+  if(s.globe){const l=order.filter(i=>D.countries[i].n).slice(0,34);if(sel>=0&&!l.includes(sel))l.unshift(sel);labels.innerHTML=l.map(i=>`<span class="pl" data-i="${i}">${esc(D.countries[i].name)}</span>`).join('');return}
+  const c=['ink','la','cu','it','mute','mark'];
+  labels.innerHTML=s.labels.map(l=>l.line?`<i class="ln" style="left:${l.x}px;top:${l.y}px;height:${l.h}px"></i>`:l.box?`<i class="bx" style="left:${l.x-4}px;top:${l.y-3}px;width:${l.w+8}px;height:${l.h+6}px"></i>`:l.a=='row'?`<span class="row" style="left:${l.x}px;top:${l.y}px;width:${l.w}px"><b>${esc(l.t)}</b><span>${esc(l.s)}</span></span>`
+    :`<span class="${l.a}" style="left:${l.x}px;top:${l.y}px${l.w?`;max-width:${l.w}px`:''}">${l.t?`<b>${l.c!==undefined?`<i class="key" style="background:var(--${c[l.c]})"></i>`:''}${esc(l.t)}</b>`:''}${l.s?`<span>${esc(l.s)}</span>`:''}</span>`).join('');
+}
 const listDays=(l,max=4)=>{const runs=[];for(const d of l){const q=runs[runs.length-1];if(q&&addDays(q[1],1)==d)q[1]=d;else runs.push([d,d])}
   const t=runs.slice(-max).map(([a,b])=>a==b?dm(a):a.slice(0,7)==b.slice(0,7)?`${+a.slice(8)}–${dm(b)}`:`${dm(a)} – ${dm(b)}`);return(runs.length>max?`${runs.length-max} earlier gaps, `:'')+(t.length>1?t.slice(0,-1).join(', ')+' and '+t[t.length-1]:t[0]||'')};
-const euNote=()=>per.from>=EU_STOP?'EU countries are empty because Meta stopped political ads there in October 2025.':per.to>=EU_STOP?'EU countries only count up to October 2025, when Meta stopped political ads there.':'';
-function annotate(){
-  const l=lens,wd=D.world,A=act();let h='';globe=[];
-  stage.classList.toggle('flat',l>0);canvas.classList.toggle('flat',l>0);
-  if(!A.length&&l<3){labels.innerHTML='';say('No reports for this period','Pick other dates on the timeline below.','');return}
-  if(l==0){globe=order.filter(i=>D.countries[i].n).slice(0,34);h=globe.map(i=>`<span class="pl" data-i="${i}">${esc(D.countries[i].name)}</span>`).join('')}
-  if(l==1){const{rows,x0,x1,band,y0,hh,lx,top10}=axis;h=[1,100,1e4,1e6,1e8].filter(v=>Math.log10(v)<=top10).map(v=>`<i class="ln" style="left:${lx(v)}px;top:${y0}px;height:${hh*(rows.length+1)}px"></i><span class="ax" style="left:${lx(v)}px;top:${y0-24}px;transform:translateX(-50%)">${v<1e3?'$'+v:usd(v).replace('.0','')}</span>`).join('')+`<span class="ax" style="left:${x0+band/2}px;top:${y0-24}px;transform:translateX(-50%)">${small()?'≤100':'“100 or less”'}</span>`;
-    const rest=A.reduce((s,c)=>s+c.u,0)-rows.reduce((s,i)=>s+D.countries[i].u,0);
-    h+=[...rows.map(i=>[D.countries[i].name,D.countries[i].u,i]),...(A.length>rows.length?[[`${A.length-rows.length} others`,rest,-1]]:[])].map((r,k)=>`<span style="left:${small()?12:24}px;top:${y0+hh*(k+.5)-9}px;width:${x0-34}px;display:flex;justify-content:space-between;gap:6px"><b style="overflow:hidden;text-overflow:ellipsis">${esc(r[0])}</b>${small()?'':`<span class="ax">${usd(r[1])}</span>`}</span>`).join('')}
-  if(l==2){const c=[0,0,0,0],u=[0,0,0,0];for(let i=0;i<N;i++)if(Pt.g[i]<4&&(sel<0||Pt.c[i]==sel)){c[Pt.g[i]]++;u[Pt.g[i]]+=Pt.u[i]}
-    if(per.snaps.length)h=groups.map((g,k)=>`<span class="g" style="left:${Math.max(72,Math.min(W-72,g.x))}px;top:${g.y-g.r-62}px"><b>${usd(u[k])}</b>${k==3&&small()?'Basics only':METHOD[k]}<br><span class="ax">${num(c[k])} advertisers</span></span>`).join('')}
-  if(l==3){const g=grid,f=D.days[g.off],e=D.days[D.days.length-1];for(let w=0;w<3;w++){const x=g.x0+w*(g.pw+g.gap);h+=`<b style="left:${x}px;top:${g.y0-40}px">${WN[w]}</b><span class="ax" style="left:${x}px;top:${g.y0-21}px">${dm(f)}</span><span class="ax" style="left:${x+g.pw}px;top:${g.y0-21}px;transform:translateX(-100%)">${dm(e)}</span>`}
-    if(!small()){const X=g.x0+3*g.pw+2*g.gap+12;h+=`<span style="left:${X}px;top:${g.yy(g.act/2)-18}px"><b>${g.act} countries</b><br><span class="ax">collected daily</span></span>`;if(g.eu)h+=`<span style="left:${X}px;top:${g.yy(g.act+g.eu/2)-17}px"><b>${g.eu} countries</b><br><span class="ax">paused</span></span>`}}
-  labels.innerHTML=h;labels.style.opacity=T<.72&&!calm.matches?0:1;
-  const share=k=>{let n=0,u=0,a=0,b=0;for(let i=0;i<N;i++){a++;b+=Pt.u[i];if(k(i)){n++;u+=Pt.u[i]}}return[n/a,b?u/b:0]};
-  if(l==0){const t=D.countries[order[0]];say(`${Math.round(t.u/wd.u*100)} of every 100 dollars went to ads in ${inName(t)}`,`Political and issue ads on Meta, ${per.label}, in ${wd.active} countries. Each dot is an advertiser. Bigger dots spent more.`,`Dots sit in the right country but at random spots inside it. ${euNote()}`)}
-  if(l==1){const s=share(i=>Pt.kind[i]==1)[0];say(`${Math.round(s*100)}% of advertisers spent too little for Meta to say how much`,`Their reports only read “100 or less” in local currency, so they sit in the left-hand column. Everyone else is placed by dollars spent, ${per.label}.`,'Each step to the right is a hundred times more spending. Venezuela is left out: its old currency has no reliable exchange rate.')}
-  if(l==2){if(!per.snaps.length)say('No targeting files for this period','The archive has spending for these dates, but no targeting files close to them. Try later dates.','');else{const[a,b]=share(i=>Pt.g[i]==0),none=share(i=>Pt.g[i]==4)[1];say(`${Math.round(a*100)}% of advertisers use lookalike audiences. They account for ${Math.round(b*100)}% of spending`,`Each advertiser appears once, under the most data-driven method it used. Totals count everything it spent ${per.label}, not only the ads using that method.`,`Methods come from ${per.snaps.length>1?`${per.snaps.length} sets of 30-day targeting files, the latest from`:'the 30-day targeting files of'} ${dmy2(per.snaps[0])}. Advertisers without a targeting record are left out: ${pc(none)} of spending.`)}}
-  if(l==3){const s=D.status,m=D.days.slice(grid.off).filter(d=>D.empty.includes(d)),n=s.act.length-s.behind.length;say(`${n==s.act.length?`All ${n}`:`${n} of ${s.act.length}`} countries are up to date`,`Here every dot is one daily targeting file, ${dmy2(D.days[grid.off])} to ${dmy2(D.days[D.days.length-1])}. Gaps are days without data.`,m.length?`Missing worldwide in all three: ${listDays(m)}.`:'No day in this period is missing everywhere.')}
-}
-const say=(h,s,n)=>{$('#head').textContent=h;$('#sub').textContent=s;$('#note').textContent=n};
 function placeLabels(M){
-  const done=[],full=stage.classList.contains('near')?[]:texts,hits=(b,l)=>l.some(q=>b[0]<q[2]&&b[2]>q[0]&&b[1]<q[3]&&b[3]>q[1]);for(const e of labels.children){const i=+e.dataset.i,c=D.countries[i],v=unit(c.lon,c.lat),x=cx+(M[0]*v[0]+M[1]*v[1]+M[2]*v[2])*R*view.z,y=cy-(M[3]*v[0]+M[4]*v[1]+M[5]*v[2])*R*view.z,z=M[6]*v[0]+M[7]*v[1]+M[8]*v[2],w=e._w??=e.offsetWidth;
-    const on=i==sel,b=[x-w/2-4,y-10,x+w/2+4,y+10],ok=z>.3&&(on||done.length<9*view.z&&!hits(b,done)&&!hits(b,full))&&x>0&&x<W&&y>0&&y<H;
+  const done=[],hits=b=>done.some(q=>b[0]<q[2]&&b[2]>q[0]&&b[1]<q[3]&&b[3]>q[1]);for(const e of labels.children){const i=+e.dataset.i,c=D.countries[i];if(!c)continue;const v=unit(c.lon,c.lat),x=cx+(M[0]*v[0]+M[1]*v[1]+M[2]*v[2])*R*view.z,y=cy-(M[3]*v[0]+M[4]*v[1]+M[5]*v[2])*R*view.z,z=M[6]*v[0]+M[7]*v[1]+M[8]*v[2],w=e._w??=e.offsetWidth;
+    const on=i==sel,b=[x-w/2-4,y-10,x+w/2+4,y+10],ok=z>.3&&(on||done.length<9*view.z&&!hits(b))&&b[0]>box.x0-20&&b[2]<W&&y>8&&y<H-8;
     if(ok)done.push(b);e.style.opacity=ok?1:0;e.classList.toggle('on',on);e.style.transform=`translate(${x-w/2}px,${y-9}px)`}
 }
 
 /* ---------- Frame loop ---------- */
-let last=0,grow=1;
+let last=0,odd=0;
 function frame(t){
-  requestAnimationFrame(frame);const real=Math.min(1,(t-last)/1e3||.016),dt=Math.min(.05,real);last=t;if(document.hidden||!gl)return;
-  const still=calm.matches;
-  if(view.to){const k=still?1:1-Math.exp(-dt*4.6);let d=((view.to[0]-view.lon+540)%360)-180;view.lon+=d*k;view.lat+=(view.to[1]-view.lat)*k;if(Math.abs(d)<.05&&Math.abs(view.to[1]-view.lat)<.05)view.to=null;dirty=true}
-  else if(!dragging&&(Math.abs(view.vx)>.4||Math.abs(view.vy)>.4)){view.lon+=view.vx*dt;view.lat=Math.max(-80,Math.min(80,view.lat+view.vy*dt));const f=Math.exp(-dt*3.4);view.vx*=f;view.vy*=f;dirty=true}
-  else if(view.idle&&!still&&lens==0&&T>=1&&!hover){view.lon+=dt*2.2;dirty=true}
-  if(Math.abs(view.tz-view.z)>.002){view.z+=(view.tz-view.z)*(still?1:1-Math.exp(-dt*9));dirty=true}
-  const g=sel>=0?1:0;if(Math.abs(selAmt-g)>.004){selAmt+=(g-selAmt)*(still?1:1-Math.exp(-dt*8));dirty=true}
-  if(ready&&T<1){T=still?1:Math.min(1,T+real/(queued>=0?.5:from==4?2.6:1.7));dirty=true;if(T>=.72)labels.style.opacity=1;if(T>=1&&queued>=0){const q=queued;queued=-1;start(q)}}
-  if(grow<1){grow=still?1:Math.min(1,grow+real/.7);dirty=true}
-  if(!dirty)return;dirty=false;draw();
+  requestAnimationFrame(frame);const real=Math.min(1,(t-last)/1e3||.016),dt=Math.min(.05,real);last=t;if(document.hidden||!ready)return;now=t/1e3;const st=still(),g=scene(active).globe;
+  if(view.to){const k=st?1:1-Math.exp(-dt*4.6);let d=((view.to[0]-view.lon+540)%360)-180;view.lon+=d*k;view.lat+=(view.to[1]-view.lat)*k;if(Math.abs(d)<.05&&Math.abs(view.to[1]-view.lat)<.05)view.to=null;dirty=true}
+  else if(!dragging&&(Math.abs(view.vx)>.4||Math.abs(view.vy)>.4)){view.lon+=view.vx*dt;view.lat=clamp(view.lat+view.vy*dt,-80,80);const f=Math.exp(-dt*3.4);view.vx*=f;view.vy*=f;dirty=true}
+  else if(view.idle&&!st&&g&&!hover){view.lon+=dt*2.2;dirty=true}
+  if(Math.abs(view.tz-view.z)>.002){view.z+=(view.tz-view.z)*(st?1:1-Math.exp(-dt*9));dirty=true}
+  const want=sel>=0?1:0;if(Math.abs(selAmt-want)>.004){selAmt+=(want-selAmt)*(st?1:1-Math.exp(-dt*8));dirty=true}
+  if(flight){flight.t=Math.min(1,flight.t+real/flight.secs);dirty=true;if(flight.t>=1){p=flight.to;drop(flight.from);flight=null}}
+  else if(st){const k=Math.round(goal);if(k!=p){p=k;dirty=true}}
+  else if(Math.abs(goal-p)>1.7)fly(snapshot(),Math.round(goal),1.1);
+  else if(goal!=p){const d=goal-p;p=Math.abs(d)<.0015?goal:p+d*(1-Math.exp(-dt*9));dirty=true}
+  show();const settled=flight?flight.t>.8:Math.abs(p-active)<.2;labels.classList.toggle('off',!settled&&!st);
+  if(!dirty&&(st||(odd=!odd)))return;dirty=false;draw();   // when only the floating is left, every other frame will do
 }
 function draw(){
-  const M=rot(),MT=[M[0],M[3],M[6],M[1],M[4],M[7],M[2],M[5],M[8]],r=R*view.z;
+  if(!ready)return;const M=rot(),q=pose();if(!gl)return flat(q,M);
+  const MT=[M[0],M[3],M[6],M[1],M[4],M[7],M[2],M[5],M[8]],r=R*view.z,T=q.t,e=T<.5?2*T*T:1-(2-2*T)**2/2,vis=(q.A.globe?1-e:0)+(q.B.globe?e:0);
   gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  const e=T<.5?2*T*T:1-(2-2*T)**2/2,vis=lens==0?(from==4||from==0?1:e):from==0?1-e:0;
   if(lvao&&vis>.01){gl.useProgram(ink.p);const u=ink.u;gl.uniformMatrix3fv(u.uM,false,MT);gl.uniform2f(u.uC,cx,cy);gl.uniform2f(u.uRes,W,H);gl.uniform1f(u.uR,r);gl.uniform1f(u.uVis,vis*(sel>=0?1-.35*selAmt:1));gl.uniform3fv(u.uInk,pal.slice(0,3));gl.bindVertexArray(lvao);gl.drawArrays(gl.LINES,0,ln)}
-  if(ready){gl.useProgram(dots.p);const u=dots.u;gl.uniformMatrix3fv(u.uM,false,MT);gl.uniform2f(u.uC,cx,cy);gl.uniform2f(u.uRes,W,H);gl.uniform1f(u.uR,r);gl.uniform1f(u.uZ,Math.sqrt(view.z)*Math.min(1,R/300+.15));gl.uniform1f(u.uT,T);gl.uniform1f(u.uG,1-(1-grow)**3);gl.uniform1f(u.uDpr,dpr);gl.uniform1f(u.uCell,grid.cell);gl.uniform1f(u.uSel,sel);gl.uniform1f(u.uSelAmt,selAmt);gl.uniform1f(u.uPin,lens==3?-1:pin);gl.uniform1i(u.uFrom,from);gl.uniform1i(u.uTo,lens);gl.uniform3fv(u['uPal[0]'],pal);gl.bindVertexArray(vao);gl.drawArrays(gl.POINTS,0,NP)}
-  stage.classList.toggle('near',lens==0&&(sel>=0||view.tz>1.2));if(lens==0&&D)placeLabels(M);
+  gl.useProgram(dots.p);const u=dots.u;gl.bindVertexArray(vao);point(0,3,fixed.uv);point(5,1,fixed.seed);point(1,4,q.A.b);point(2,2,q.A.h);point(3,4,q.B.b);point(4,2,q.B.h);
+  gl.uniformMatrix3fv(u.uM,false,MT);gl.uniform2f(u.uC,cx,cy);gl.uniform2f(u.uRes,W,H);gl.uniform2f(u.uG,q.A.globe?1:0,q.B.globe?1:0);const f=calm.matches?0:1;gl.uniform2f(u.uD,q.A.drift*f,q.B.drift*f);gl.uniform1f(u.uTime,now%3600);
+  gl.uniform1f(u.uR,r);gl.uniform1f(u.uZ,zoomSize());gl.uniform1f(u.uT,T);gl.uniform1f(u.uDpr,dpr);gl.uniform1f(u.uSel,sel);gl.uniform1f(u.uSelAmt,selAmt);gl.uniform1f(u.uPin,pin);gl.uniform3fv(u['uPal[0]'],pal);gl.drawArrays(gl.POINTS,0,NP);
+  after(q,M);
 }
-function start(l){if(l==lens&&T>0)return;if(T<1&&ready){if(l==from&&queued<0){from=lens;lens=l;T=1-T}else{queued=l;return}}else{from=lens;lens=l;T=0}
-  if(l==0&&sel>=0){const i=pin,c=D.countries[sel];view.to=i>=0?[Pt.x[i],Pt.y[i]]:[c.lon,Math.max(-60,Math.min(65,c.lat))];view.tz=Math.max(view.tz,2)}
-  hideTip();if(ready){annotate();layout()}panel();dirty=true}
-function go(name,push=true){const l=LENS.indexOf(name);if(l<0)return;document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.lens==name));if(push&&location.hash!='#'+name)history.replaceState(null,'',location.search+'#'+name);canvas.setAttribute('aria-label',['Globe of advertisers. Drag or use the arrow keys to turn it.','Advertisers by country and amount spent','Advertisers grouped by targeting method','Daily targeting files by country and date'][l]);start(l)}
+function after(q,M){if(scene(active).globe)placeLabels(M);
+  if(pin>=0){const s=spot(pin,q,M);tag.hidden=s[3]<.02;if(!tag.hidden){const w=tag.offsetWidth;tag.style.transform=`translate(${clamp(s[0]-w/2,6,W-w-6)}px,${clamp(s[1]+s[2]/2+8,6,H-44)}px)`}}else tag.hidden=true}
+function flat(q,M){   // no WebGL: the same scenes, drawn once per step
+  const c=canvas.getContext('2d');if(!c)return;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);for(let i=0;i<NP;i++){const s=spot(i,q,M);if(s[3]<.01)continue;const h=q.B.hue[i*2]*3,k=i==pin?15:h;c.globalAlpha=s[3]*(sel>=0&&q.B.hue[i*2+1]!=sel?.13:1);c.fillStyle=`rgb(${pal.slice(k,k+3).map(v=>v*255)})`;c.beginPath();c.arc(s[0],s[1],Math.max(.5,s[2]/2),0,7);c.fill()}c.globalAlpha=1;after(q,M)}
+
+/* ---------- Moving between stories ---------- */
+const address=()=>{const u=new URLSearchParams(),last=per.to==META.last,n=per.n;if(!(last&&n==30)){if(last&&[7,90,365].includes(n))u.set('days',n);else{u.set('from',per.from);u.set('to',per.to)}}if(sel>=0)u.set('country',D.countries[sel].cc);const s=u.toString();history.replaceState(null,'',location.pathname+(s?'?'+s:'')+(story||location.hash?'#'+NAMES[story]:''))};
+function go(name){const k=NAMES.indexOf(name);if(k<0)return;if(!ready){story=k;return}const from=snapshot();story=k;mark();forget();facts();chapters();scrollTo({top:0,behavior:'instant'});measure();p=goal=0;view.tz=sel>=0?2:1;fly(from,0);show(true);address();panel()}
+const mark=()=>document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.lens==NAMES[story]));
+steps.addEventListener('click',e=>{const d=e.target.closest('[data-do]')?.dataset.do;if(d=='next')go(NAMES[(story+1)%4]);if(d=='countries'){if(sel>=0)choose(-1);drawer(true)}if(d=='dates')dates(true)});
+addEventListener('scroll',follow,{passive:true});
 
 /* ---------- Pointer ---------- */
+const onGlobe=()=>ready&&!flight&&scene(active).globe;
 let dragging=false,hover=false,moved=0,px=0,py=0,pt=0;
-canvas.addEventListener('pointerdown',e=>{if(lens)return;dragging=true;moved=0;px=e.clientX;py=e.clientY;pt=e.timeStamp;view.vx=view.vy=0;view.to=null;view.idle=false;canvas.setPointerCapture(e.pointerId);canvas.classList.add('drag');hideTip()});
+canvas.addEventListener('pointerdown',e=>{if(!onGlobe())return;dragging=true;moved=0;px=e.clientX;py=e.clientY;pt=e.timeStamp;view.vx=view.vy=0;view.to=null;view.idle=false;canvas.setPointerCapture(e.pointerId);canvas.classList.add('drag');hideTip()});
 canvas.addEventListener('pointermove',e=>{if(dragging){const dx=e.clientX-px,dy=e.clientY-py,k=57.3/(R*view.z),dt=Math.max(.008,(e.timeStamp-pt)/1e3);moved+=Math.abs(dx)+Math.abs(dy);view.lon-=dx*k;view.lat=Math.max(-80,Math.min(80,view.lat+dy*k));view.vx=view.vx*.6-dx*k/dt*.4;view.vy=view.vy*.6+dy*k/dt*.4;px=e.clientX;py=e.clientY;pt=e.timeStamp;dirty=true}else if(e.pointerType!='touch')probeAt(e)});
-const up=e=>{canvas.classList.remove('drag');const was=dragging;dragging=false;if(e.type=='pointercancel')return;if(!was||moved<6){if(was)view.vx=view.vy=0;const p=pick(e);if(p){if(p.file)choose(p.file[3]);else{choose(Pt.c[p.i],false);showTip(p,e)}}else if(sel>=0)choose(-1)}};
+const up=e=>{canvas.classList.remove('drag');const was=dragging;dragging=false;if(e.type=='pointercancel')return;if(was&&moved>=6)return;if(was)view.vx=view.vy=0;const q=pick(e);if(!q){if(sel>=0&&onGlobe())choose(-1);return}if(q.file)choose(q.file[3]);else if(['map','countries','person','amounts'].includes(scenes[active].id)&&Pt.c[q.i]!=sel)choose(Pt.c[q.i],false);else{follow1(q.i);showTip(q)}};
 canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
 canvas.addEventListener('pointerleave',()=>{hover=false;hideTip()});
 let raf=0;const probeAt=e=>{hover=true;if(raf)return;raf=requestAnimationFrame(()=>{raf=0;const p=pick(e);if(p)showTip(p,e);else hideTip()})};
-canvas.addEventListener('wheel',e=>{if(lens||!(innerWidth>=900||e.ctrlKey))return;e.preventDefault();view.idle=false;view.tz=Math.max(1,Math.min(9,view.tz*Math.exp(-e.deltaY*.0022)));dirty=true},{passive:false});
+canvas.addEventListener('wheel',e=>{if(!onGlobe()||!e.ctrlKey)return;   // a plain wheel scrolls the story, pinching zooms
+  e.preventDefault();view.idle=false;view.tz=Math.max(1,Math.min(9,view.tz*Math.exp(-e.deltaY*.0022)));dirty=true},{passive:false});
 $('#zin').onclick=()=>{view.idle=false;view.tz=Math.min(9,view.tz*1.6)};$('#zout').onclick=()=>view.tz=Math.max(1,view.tz/1.6);
-canvas.addEventListener('keydown',e=>{const k={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,10],ArrowDown:[0,-10]}[e.key];if(k&&!lens){e.preventDefault();view.idle=false;view.to=[view.lon+k[0],Math.max(-80,Math.min(80,view.lat+k[1]))]}else if(e.key=='Escape')choose(-1)});
+canvas.addEventListener('keydown',e=>{const k={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,10],ArrowDown:[0,-10]}[e.key];if(k&&onGlobe()&&(k[0]||e.shiftKey)){e.preventDefault();view.idle=false;view.to=[view.lon+k[0],Math.max(-80,Math.min(80,view.lat+k[1]))]}else if(e.key=='Escape')choose(-1)});
 function pick(e){
-  if(!ready||T<1)return null;const b=canvas.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;let best=null,bd=lens==3?6:12;
-  if(lens==3){const g=grid;for(const q of cells){const X=g.x0+q[0]*(g.pw+g.gap)+(q[2]-g.off+.5)*g.dx;if(Math.abs(X-x)>6)continue;const d=Math.hypot(X-x,g.yy(q[1])-y);if(d<bd){bd=d;best={file:q,x:X,y:g.yy(q[1])}}}return best}
-  const M=rot(),r=R*view.z,z=Math.sqrt(view.z);
-  for(let i=0;i<N;i++){let X,Y,s;if(lens==0){const a=uv[i*3],c=uv[i*3+1],d=uv[i*3+2];if(M[6]*a+M[7]*c+M[8]*d<.08)continue;X=cx+(M[0]*a+M[1]*c)*r;Y=cy-(M[3]*a+M[4]*c+M[5]*d)*r;s=size[i]*z}else if(lens==1){X=rank[i*2];Y=rank[i*2+1];s=size[i];if(X<0||Pt.kind[i]==2)continue}else{X=grp[i*3];Y=grp[i*3+1];s=grp[i*3+2];if(!s)continue}
-    if(sel>=0&&Pt.c[i]!=sel&&lens)continue;const dx=X-x,dy=Y-y;if(dx>30||dx<-30||dy>30||dy<-30)continue;const d=Math.max(0,Math.hypot(dx,dy)-s/2)+s*.01;if(d<bd){bd=d;best={i,x:X,y:Y}}}
+  if(!ready||flight||Math.abs(p-active)>.16)return null;const b=canvas.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,s=scene(active);let best=null,bd=s.cells?6:12;
+  const M=rot(),q={A:s,B:s,t:1},money=['months','overtake','eu','growth'].includes(scenes[active].id);if(money)return null;
+  for(let i=0;i<(s.cells?NP:N);i++){if(!s.out[i*4+3])continue;const[X0,Y0,z,a]=spot(i,q,M);if(a<.05)continue;const dx=X0-x,dy=Y0-y;if(dx>90||dx<-90||dy>90||dy<-90)continue;if(sel>=0&&s.hue[i*2+1]!=sel&&!s.globe)continue;
+    const d=Math.max(0,Math.hypot(dx,dy)-z/2)+z*.01;if(d<bd){bd=d;best=s.cells?{file:s.cells[i],x:X0,y:Y0}:{i,x:X0,y:Y0}}}
   return best;
 }
 let tipFor=-1;const amount=i=>Pt.kind[i]==1?'100 or less in local currency':Pt.kind[i]==2?'amount not convertible':usd(Pt.u[i]);
-function showTip(p,e){
-  if(p.file){const q=p.file;tip.innerHTML=`<b>${esc(D.countries[q[3]].name)}</b>${WN[q[0]].replace('files','file')} for ${dmy2(D.days[q[2]])}`}
-  else{const i=p.i,c=D.countries[Pt.c[i]],id=Pt.id[i],nm=nameOf(id);tipFor=id;if(nm===undefined)loadNames([id]).then(()=>{if(!tip.hidden&&tipFor==id)showTip(p,e)}).catch(()=>{});
-    tip.innerHTML=`<b>${esc(nm===undefined?'Loading name':nm||'Unnamed page')}</b>${esc(c.name)}, ${amount(i)}<br>${per.tiles.length>1?'At least ':''}${num(Pt.a[i])} ad${Pt.a[i]==1?'':'s'}${Pt.g[i]<4?'<br>'+METHOD[Pt.g[i]]:''}`}
-  tip.hidden=false;const w=tip.offsetWidth,h=tip.offsetHeight,x=Math.max(8,Math.min(W-w-8,p.x+14)),y=p.y-h-12<8?p.y+16:p.y-h-12;tip.style.transform=`translate(${x}px,${y}px)`}
+const about=i=>{if(!info)return'';const l=[];if(Pt.k[i]!=9)l.push(KIND1[Pt.k[i]]);if(Pt.f[i]>=0)l.push(`about ${num(Pt.f[i])} followers`);if(Pt.b[i]>=0)l.push(`page from ${2004+Math.floor(Pt.b[i]/12)}`);if(Pt.r[i]>0)l.push(`renamed ${Pt.r[i]==1?'once':Pt.r[i]+' times'}`);return l.length?'<br>'+esc(l.join(', ')):''};
+function showTip(q){
+  if(q.file){const f=q.file;tip.innerHTML=`<b>${esc(D.countries[f[3]].name)}</b>${WN[f[0]].replace('files','file')} for ${dmy2(D.days[f[2]])}`}
+  else{const i=q.i,c=D.countries[Pt.c[i]],id=Pt.id[i],nm=nameOf(id);tipFor=id;if(nm===undefined)loadNames([id]).then(()=>{if(!tip.hidden&&tipFor==id)showTip(q)}).catch(()=>{});
+    tip.innerHTML=`<b>${esc(nm===undefined?'Loading name':nm||'Unnamed page')}</b>${esc(c.name)}, ${amount(i)}<br>${per.tiles.length>1?'At least ':''}${num(Pt.a[i])} ad${Pt.a[i]==1?'':'s'}${Pt.g[i]<4?', '+METHOD[Pt.g[i]].toLowerCase():''}${about(i)}`}
+  tip.hidden=false;const w=tip.offsetWidth,h=tip.offsetHeight,x=clamp(q.x+14,8,W-w-8),y=q.y-h-12<8?q.y+(pin>=0&&pin==q.i?64:16):q.y-h-12;tip.style.transform=`translate(${x}px,${y}px)`}
 const hideTip=()=>tip.hidden=true;
-function choose(i,fly=true){pin=-1;sel=i;if(i>=0){view.idle=false;if(fly&&lens==0){const c=D.countries[i];view.to=[c.lon,Math.max(-60,Math.min(65,c.lat))];if(view.tz<2)view.tz=2}}else view.tz=1;
-  if(lens==2)annotate();if(i>=0&&lens==0&&!globe.includes(i)){annotate();labels.insertAdjacentHTML('afterbegin',`<span class="pl" data-i="${i}">${esc(D.countries[i].name)}</span>`)}panel();Ribbon.draw();dirty=true}
+// Everything after a choice is told about that country, so the scenes are laid out again.
+function choose(i,flyTo=true){if(i==sel)return;const from=snapshot(),id=scenes[active].id;sel=i;view.idle=i<0;if(i>=0){const c=D.countries[i];if(flyTo)view.to=[c.lon,clamp(c.lat,-60,65)];view.tz=2}else view.tz=1;
+  retell(from,id);panel();Ribbon.draw();address()}
+function retell(from,id){forget();facts();const k=chapters(true);measure();if(id&&k>=0&&stepTop(k)>=0&&k!=Math.round(goal)){scrollTo({top:stepTop(k),behavior:'instant'});follow()}const to=Math.round(goal);p=goal;if(from)fly(from,to);show(true);scope()}
+function scope(){const c=sel>=0?D.countries[sel]:null;$('#scope').hidden=!c;if(c)$('#scope').innerHTML=`<button data-s="open">${esc(c.name)}</button><button data-s="clear" aria-label="Back to the whole world">×</button>`}
+$('#scope').onclick=e=>{const s=e.target.closest('[data-s]')?.dataset.s;if(s=='open')drawer(true);if(s=='clear')choose(-1)};
+function follow1(i){pin=i;if(i<0){tag.hidden=true;dirty=true;return}tag.innerHTML=`<span>${esc(X.nm(i))}</span><button aria-label="Stop following this advertiser">×</button>`;if(onGlobe()){view.idle=false;view.to=[Pt.x[i],Pt.y[i]];view.tz=Math.max(view.tz,1.6)}dirty=true}
+tag.addEventListener('click',e=>{if(e.target.closest('button'))follow1(-1)});
+document.addEventListener('keydown',e=>{if(e.key!='Escape'||e.target==q)return;if(!$('#time').hidden)dates(false);else if(open)drawer(false);else if(pin>=0)follow1(-1);else if(sel>=0)choose(-1)});
 
+/* ---------- Drawers ---------- */
+let open=false;
+function drawer(on){if(open==on)return;open=on;side.hidden=!on;$('#more').setAttribute('aria-expanded',on);if(on){panel();if(small())side.focus({preventScroll:true})}else if(side.contains(document.activeElement))$('#more').focus();if(!small()&&ready){const from=snapshot();document.body.classList.toggle('open',on);layout();fly(from,Math.round(goal),1)}else document.body.classList.toggle('open',on)}
+$('#more').onclick=()=>drawer(!open);
+function dates(on){$('#time').hidden=!on;$('#whenbtn').setAttribute('aria-expanded',on);if(on){Ribbon.draw();$('#presets button')?.focus({preventScroll:true})}else $('#whenbtn').focus({preventScroll:true})}
+$('#whenbtn').onclick=()=>dates($('#time').hidden);$('#timeclose').onclick=()=>dates(false);
 /* ---------- Side panel ---------- */
 const bar=(l,v,w,c)=>`<div class="bar"><span title="${esc(l)}">${esc(l)}</span><span>${v}</span><i style="--w:${Math.max(.5,w*100)}%${c?`;--c:var(--${c})`:''}"></i></div>`;
 const aim=o=>o.m?`<h4>How the money is aimed</h4>${[['Lookalike audiences',o.m[0],'la'],['Custom audiences',o.m[1],'cu'],['Uploaded customer lists',o.m[2],'cu'],['Interests and behaviours',o.m[3],'it']].map(r=>bar(r[0],pc(r[1]),r[1],r[2])).join('')}<p class="s">Share of spend on ads that used each method. One ad can use several.</p>`:'';
@@ -234,8 +240,9 @@ function filesOf(i){const f=D.files[i];return f?`<h4>Targeting files, ${dm(D.day
 const how=()=>{const t=per.tiles.length;return`${t>1?`Added up from ${t} reports, because Meta only publishes fixed periods. Amounts of “100 or less” in any one report count as zero, so totals usually run a few percent low.`:'Amounts Meta reports as “100 or less” count as zero.'}${per.gaps.length?` No report covers ${listDays(per.gaps)}.`:''}`};
 const top=(l)=>{const id=l.map(i=>Pt.id[i]);if(id.some(x=>nameOf(x)===undefined))loadNames(id).then(()=>panel(true)).catch(()=>{});return l.map(i=>bar(nameOf(Pt.id[i])??'Loading name',usd(Pt.u[i]),Pt.u[i]/Pt.u[l[0]])).join('')};
 function panel(keep){
-  if(!D)return;const at=side.scrollTop;draw2();requestAnimationFrame(()=>side.scrollTop=keep===true?at:0)}
-function draw2(){
+  if(!D||!open)return;const at=side.scrollTop;draw2();requestAnimationFrame(()=>side.scrollTop=keep===true?at:0)}
+function draw2(){const lens=story;const shut='<button class="shut" id="shut" aria-label="Close">×</button>';body(lens);side.insertAdjacentHTML('afterbegin',shut);$('#shut').onclick=()=>drawer(false)}
+function body(lens){
   if(sel>=0){const c=D.countries[sel],eu=EU.has(c.cc)&&per.to>=EU_STOP,unk=c.nofx&&!c.u;
     side.innerHTML=`<button class="back" id="back">All countries</button><h3>${esc(c.name)}</h3>${c.n?`<div class="fig">${!c.u?'Unknown':usd(c.u)}</div><p class="s">${unk?'Reported in old bolívars, which have no reliable exchange rate.':!c.u?'Every advertiser here spent “100 or less” in local currency, so Meta gives no exact amounts.':`At least, ${per.label}.`} ${num(c.n)} advertisers, ${per.tiles.length>1?'at least ':''}${num(c.ads)} ads.</p>`:`<p class="s">No ad reports for this place ${per.label}.</p>`}
     ${eu?`<p class="warn">Meta stopped political ads in the EU in October 2025, so there are no reports after that.${!c.n&&META.first<='2025-09-04'?'<button class="back" id="eu">Show the last 30 days before the stop</button>':''}</p>`:''}
@@ -251,26 +258,24 @@ function draw2(){
     <li><b>${D.empty.length?`${D.empty.length} day${D.empty.length>1?'s are':' is'} missing worldwide`:'No day is missing worldwide'}</b><p>${D.empty.length?`In this period: ${listDays(D.empty,8)}.`:'Every day of this period has targeting files from at least one country.'}</p></li>
     <li><b>Targeting spend is not country spend</b><p>Totals in the targeting files are each page’s spending worldwide. This page takes spend from the reports instead.</p></li></ul>
     <h4>Last five runs of each job</h4><div class="wf">${HEALTH.runs.filter(w=>w.runs).map(w=>`<span>${esc(w.label)}</span><div>${w.runs.end.slice(0,5).map((e,k)=>[e,w.runs.at[k]]).reverse().map(([e,a])=>`<i class="${esc(e)}" role="img" aria-label="${esc(e.replace('_',' '))}" title="${esc(e.replace('_',' '))}, started ${dm(a.slice(0,10))}">${{success:'✓',failure:'✕',cancelled:'–',in_progress:'…'}[e]||'?'}</i>`).join('')}</div>`).join('')}</div><p class="s">✓ finished, ✕ failed, – stopped early, … running. Newest on the right.</p>`;return}
-  const w=D.world,A=act().sort((a,b)=>b.u-a.u);
+  const w=D.world,A=D.countries.filter(c=>c.n).sort((a,b)=>b.u-a.u);
   const list=`<h4>All countries</h4><table><thead><tr><th>Country</th><th>Spend</th><th>Advertisers</th></tr></thead><tbody>${A.map(c=>`<tr><td><button data-cc="${c.cc}">${esc(c.name)}</button></td><td>${c.nofx&&!c.u?'n/a':usd(c.u)}</td><td>${num(c.n)}</td></tr>`).join('')}</tbody></table>`;
   side.innerHTML=`<h3>${w.active} countries</h3><div class="fig">${usd(w.u)}</div><p class="s">At least, ${per.label}. ${num(w.n)} advertisers ran ${per.tiles.length>1?'at least ':''}${num(w.ads)} ads.</p>${lens==2?aim(w)+ages(w)+ints(w)+list:list+aim(w)+ages(w)+ints(w)}<p class="s" style="margin-top:26px">${how()} Converted to dollars at the exchange rates of the time. Built from <a href="https://github.com/favstats/meta_ad_reports2">meta_ad_reports2</a> and <a href="https://github.com/favstats/meta_ad_targeting">meta_ad_targeting</a>. Not affiliated with Meta.</p>`;
 }
 side.addEventListener('click',e=>{const b=e.target.closest('[data-cc]');if(b)choose(D.countries.findIndex(c=>c.cc==b.dataset.cc))});
-
 /* ---------- Search ---------- */
-const q=$('#q'),hits=$('#hits');if(innerWidth<900)q.placeholder='Search';let res=[],cur=0;
+const q=$('#q'),hits=$('#hits');if(small())q.placeholder='Search';let res=[],cur=0;
 const drawHits=()=>{hits.hidden=!res.length;q.setAttribute('aria-expanded',!hits.hidden);hits.innerHTML=res.map((r,k)=>`<li role="option" id="h${k}" aria-selected="${k==cur}" data-k="${k}"><span>${esc(r.t)}</span><span>${esc(r.s)}</span></li>`).join('');if(res.length)q.setAttribute('aria-activedescendant','h'+cur);else q.removeAttribute('aria-activedescendant')};
 q.addEventListener('focus',()=>everyName());
 q.addEventListener('input',()=>{const s=q.value.trim().toLowerCase();res=[];cur=0;if(s&&D){D.countries.forEach((c,i)=>{if(c.name.toLowerCase().includes(s)||c.cc.toLowerCase()==s)res.push({t:c.name,s:c.n?usd(c.u):'no reports in this period',c:i,k:c.name.toLowerCase().startsWith(s)?0:1})});res.sort((a,b)=>a.k-b.k);res=res.slice(0,4);
   if(s.length>1){for(let i=0;i<N&&res.length<9;i++){const t=nameOf(Pt.id[i]);if(t&&t.toLowerCase().includes(s))res.push({t,s:`${D.countries[Pt.c[i]].name}, ${Pt.kind[i]==1?'≤100':Pt.kind[i]==2?'n/a':usd(Pt.u[i])}`,p:i})}if(!allNames&&res.length<9)res.push({t:'Loading more advertiser names',s:''})}
   if(!res.length)res=[{t:'Nothing matches. Try a shorter word.',s:''}]}drawHits()});
-const take=r=>{if(!r||(r.c===undefined&&r.p===undefined))return;res=[];drawHits();q.value='';q.blur();if(r.p!==undefined){if(lens==3)go('spend');choose(Pt.c[r.p],false);pin=r.p;if(lens==0){view.to=[Pt.x[r.p],Pt.y[r.p]];view.tz=Math.max(view.tz,2.6)}const i=r.p;setTimeout(()=>{if(pin!=i)return;const M=rot(),v=[uv[i*3],uv[i*3+1],uv[i*3+2]],k=R*view.z,p=lens==0?[cx+(M[0]*v[0]+M[1]*v[1])*k,cy-(M[3]*v[0]+M[4]*v[1]+M[5]*v[2])*k]:lens==1?[rank[i*2],rank[i*2+1]]:[grp[i*3],grp[i*3+1]];if(p[0]>0)showTip({i,x:p[0],y:p[1]})},calm.matches?60:1500)}else choose(r.c)};
+const take=r=>{if(!r||(r.c===undefined&&r.p===undefined))return;res=[];drawHits();q.value='';q.blur();if(r.p!==undefined){if(sel>=0&&sel!=Pt.c[r.p])choose(-1);follow1(r.p)}else choose(r.c)};
 q.addEventListener('keydown',e=>{if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();cur=(cur+(e.key=='ArrowDown'?1:-1)+res.length)%Math.max(1,res.length);drawHits()}else if(e.key=='Enter')take(res[cur]);else if(e.key=='Escape'){res=[];drawHits()}});
 hits.addEventListener('pointerdown',e=>{const l=e.target.closest('li');if(l){e.preventDefault();take(res[+l.dataset.k])}});q.addEventListener('blur',()=>setTimeout(()=>{hits.hidden=true},120));
-
 /* ---------- Start ---------- */
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.lens));
-addEventListener('hashchange',()=>go(location.hash.slice(1)||'spend',false));
+addEventListener('hashchange',()=>go(location.hash.slice(1)||'spend'));
 new MutationObserver(paint).observe(root,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme:dark)').addEventListener('change',paint);
 async function load(f){const r=await fetch(f);if(!r.ok)throw Error(`${f} answered ${r.status}`);if(!f.endsWith('.gz'))return r.json();
   const b=await r.arrayBuffer(),h=new Uint8Array(b,0,2);   // some servers unpack .gz files on the way
@@ -279,7 +284,8 @@ const kept=new Map(),get=f=>{if(!kept.has(f))kept.set(f,load(f).catch(e=>{kept.d
 const names=new Map();let allNames=false;const nameOf=id=>names.get(Math.floor(id/META.block))?.[id%META.block];
 const loadNames=ids=>Promise.all([...new Set(ids.map(i=>Math.floor(i/META.block)))].map(async b=>{if(!names.has(b))names.set(b,await get(`data/n/${b}.json.gz`))}));
 const everyName=()=>{if(!Pt||allNames)return;const for_=Pt;loadNames(Pt.id).then(()=>{if(Pt==for_)allNames=true;if(document.activeElement==q&&q.value)q.dispatchEvent(new Event('input'))}).catch(()=>{})};
-
+// Names arrive in blocks. Ask for all that a story mentions at once, then write its text again.
+let asked=new Set(),asking=0;const wantName=id=>{asked.add(id);asking||=setTimeout(async()=>{const l=[...asked];asked=new Set();asking=0;try{await loadNames(l)}catch{return}scenes.forEach((s,k)=>write(k));const k=scenes.findIndex(s=>s.id=='ten');if(cache.has(k)){drop(cache.get(k));cache.delete(k);if(active==k)show(true)}if(pin>=0&&l.includes(Pt.id[pin]))follow1(pin);dirty=true},20)};
 /* ---------- Period ---------- */
 const mix=(i,k)=>{let h=Math.imul(i+1,0x9E3779B1)^Math.imul(k+7,0x85EBCA6B);h^=h>>>15;h=Math.imul(h,0x2C1B3C6D);h^=h>>>12;return(h>>>0)/4294967296};   // same advertiser, same spot
 const words=(from,to)=>{const n=between(from,to)+1;return from==to?`on ${dmy(to)}`:n==between(from,META.last)+1&&[7,30,90,365].includes(n)?`in the ${n==365?'year':n+' days'} to ${dmy(to)}`:`from ${from.slice(0,4)==to.slice(0,4)?dm(from):dmy2(from)} to ${dmy2(to)}`};
@@ -290,17 +296,22 @@ async function setPeriod(from,to,push=true){
   let done=0;const all=c.tiles.length+snaps.length,tick=x=>{if(me==turn)Ribbon.busy(++done,all);return x};
   try{
     const[rep,tar]=await Promise.all([Promise.all(c.tiles.map(t=>get(`data/r/${t.days}/${t.end}.json.gz`).then(tick))),Promise.all(snaps.map(d=>get(`data/t/${d}.json.gz`).then(tick)))]);
-    if(me!=turn)return;
-    per={from,to,n:between(from,to)+1,tiles:c.tiles,gaps:c.gaps,snaps,label:words(from,to)};build(rep,tar);Ribbon.busy(1,1);Ribbon.done();
-    if(push){const last=to==META.last,n=per.n;history.replaceState(null,'',(last&&n==30?location.pathname:last&&[7,90,365].includes(n)?`?days=${n}`:`?from=${from}&to=${to}`)+location.hash)}
-  }catch(e){if(me!=turn)return;console.error(e);Ribbon.busy(1,1);if(per){Ribbon.set(per.from,per.to);Ribbon.say(`Could not load that period: ${e.message}. Try again.`)}else throw e}
+    if(me!=turn)return;const points=combine(rep,META.pages,PLACES.map(p=>p.cc)),extra=await pageInfo(points.id);if(me!=turn)return;
+    per={from,to,n:between(from,to)+1,tiles:c.tiles,gaps:c.gaps,snaps,label:words(from,to)};build(points,extra,tar);Ribbon.busy(1,1);Ribbon.done();
+    when();if(push)address()
+  }catch(e){if(me!=turn)return;console.error(e);Ribbon.busy(1,1);if(per){dates(true);Ribbon.set(per.from,per.to);Ribbon.say(`Could not load that period: ${e.message}. Try again.`)}else throw e}
 }
-function build(rep,tar){
-  const old=new Map();if(Pt)for(let i=0;i<N;i++)old.set(Pt.id[i],size[i]);const pinned=pin>=0?Pt.id[pin]:-1;
-  Pt=combine(rep,META.pages,PLACES.map(p=>p.cc));N=Pt.id.length;allNames=false;hideTip();
+const when=()=>{const n=per.n;$('#whenbtn').innerHTML=`<span>${n==1?dmy2(per.to):[7,30,90,365].includes(n)?`${n==365?'1 year':n+' days'} to ${dmy2(per.to)}`:`${per.from.slice(0,4)==per.to.slice(0,4)?dm(per.from):dmy2(per.from)} to ${dmy2(per.to)}`}</span>`};
+function build(points,extra,tar){
+  const was=ready?{...snapshot(),at,id:scenes[active].id}:null,pinned=pin>=0?Pt.id[pin]:-1;
+  Pt=Object.assign(points,extra);N=Pt.id.length;allNames=false;hideTip();at=new Map(Pt.id.map((id,i)=>[id,i]));info=!!extra;
   // method per advertiser: the newest targeting file that has it
   const g=new Int8Array(META.pages).fill(4);for(const f of tar)for(const k in f)for(let j=0,p=0;f[k].i&&j<f[k].i.length;j++){p+=f[k].i[j];if(g[p]==4)g[p]=+f[k].g[j]}
   Pt.g=Pt.id.map(i=>g[i]);
+  // the same for whom the ads were meant for; files from before December 2026 may lack this
+  const has=tar.filter(f=>f.ZZ?.cloud),codes={s:3,l:9,o:9,x:9,h:-1},got={};for(const k in codes)got[k]=new Int8Array(META.pages).fill(codes[k]);cloud=has[0]?.ZZ.cloud||[];zips=has[0]?.ZZ.zips.id?.map((id,k)=>[id,has[0].ZZ.zips.n[k]])||[];aimed=has.length>0;
+  const seen=new Uint8Array(META.pages);for(const f of has){const like=f.ZZ.cloud.map(n=>cloud.indexOf(n));for(const k in f){const c=f[k];if(!c.s||!c.i)continue;for(let j=0,q=0;j<c.i.length;j++){q+=c.i[j];if(seen[q])continue;seen[q]=1;got.s[q]=+c.s[j];got.l[q]=+c.l[j];got.o[q]=+c.o[j];got.x[q]=+c.x[j];got.h[q]=c.h[j]=='.'?-1:like[c.h.charCodeAt(j)-97]}}}
+  Pt.s=Pt.id.map(i=>got.s[i]);Pt.l=Pt.id.map(i=>got.l[i]);Pt.o=Pt.id.map(i=>got.o[i]);Pt.x_=Pt.id.map(i=>got.x[i]);Pt.h=Pt.id.map(i=>got.h[i]);
   const C=PLACES.map(p=>({cc:p.cc,name:p.name,lon:p.lon,lat:p.lat,u:0,n:0,ads:0,top:[],miss:0,nofx:false}));
   for(let i=0;i<N;i++){const c=C[Pt.c[i]];c.u+=Pt.u[i];c.n++;c.ads+=Pt.a[i];if(Pt.kind[i]==2)c.nofx=true;if(c.top.length<6&&Pt.u[i]>0)c.top.push(i)}
   for(const t of per.tiles)for(const cc of t.missing?t.missing.split(' '):[]){const c=C.find(x=>x.cc==cc);if(c)c.miss+=+t.days}
@@ -308,7 +319,7 @@ function build(rep,tar){
     for(const f of world||[])f?.int.n.forEach((n,j)=>int.set(n,(int.get(n)||0)+f.int.s[j]));
     if(u){o.m=m.map(v=>v/u);o.age=age.map(v=>Math.min(1,v/u));o.int=[...int].sort((a,b)=>b[1]-a[1]).slice(0,6)}return o};
   for(const c of C)sum(c,tar.map(f=>f[c.cc]));const A=C.filter(c=>c.n);
-  D={countries:C,world:sum({u:A.reduce((s,c)=>s+c.u,0),n:N,ads:A.reduce((s,c)=>s+c.ads,0),active:A.length},tar.flatMap(f=>Object.values(f)),tar.map(f=>f.ZZ))};
+  D={countries:C,world:sum({u:A.reduce((s,c)=>s+c.u,0),n:Scenes.uniq({Pt},Pt.id.map((_,i)=>i)),ads:A.reduce((s,c)=>s+c.ads,0),active:A.length},tar.flatMap(f=>Object.values(f)),tar.map(f=>f.ZZ))};
   order=C.map((c,i)=>i).sort((a,b)=>C[b].u-C[a].u||C[b].n-C[a].n);
   // daily files: at least 30 days, up to the day after the period because files are named a day later
   const lastFile=HEALTH.last,end=addDays(per.to,1)<lastFile?addDays(per.to,1):lastFile,len=Math.max(30,Math.min(per.n,400));D.days=Array.from({length:len},(_,i)=>addDays(end,i-len+1));
@@ -318,34 +329,42 @@ function build(rep,tar){
   D.empty=D.days.filter((d,k)=>!D.files.some(f=>f&&WIN.some(w=>f[w]?.b[k]=='1')));
   // points: advertisers, plus spare ones when there are more files to show than advertisers
   NP=Math.max(N,D.files.reduce((s,f)=>s+(f?WIN.reduce((q,w)=>q+(f[w]?f[w].b.split('1').length-1:0),0):0),0));
-  uv=new Float32Array(NP*3);size=new Float32Array(NP);seed=new Float64Array(NP);Pt.x=new Float32Array(N);Pt.y=new Float32Array(N);const m=new Float32Array(NP*4),was=new Float32Array(NP);
-  for(let i=0;i<NP;i++){if(i>=N){seed[i]=mix(i,9);m[i*4+1]=-1;m[i*4+3]=-9;continue}
+  uv=new Float32Array(NP*3);size=new Float32Array(NP);seed=new Float32Array(NP);Pt.x=new Float32Array(N);Pt.y=new Float32Array(N);
+  for(let i=0;i<NP;i++){if(i>=N){seed[i]=mix(i,9);continue}
     const id=Pt.id[i],p=PLACES[Pt.c[i]].p,k=Math.floor(mix(id,1)*p.length/2);seed[i]=mix(id,2);
-    const x=Pt.x[i]=p[k*2]/100+(mix(id,3)-.5)*.24,y=Pt.y[i]=p[k*2+1]/100+(mix(id,4)-.5)*.24;uv.set(unit(x,y),i*3);
-    size[i]=1.3+Math.min(52,23*weight(Pt.u[i]));was[i]=old.get(id)??0;m.set([size[i],Pt.g[i],0,Pt.c[i]],i*4)}
-  shuffle=Array.from({length:NP},(_,i)=>i).sort((a,b)=>seed[a]-seed[b]);
-  if(pinned>=0){pin=Pt.id.indexOf(pinned)}
-  if(!gl){layout();say(`${usd(D.world.u)} ${per.label}`,'This browser cannot draw the globe, so here is a flat map. The panel has every figure.','');flatMap();panel();return}
-  attr('uv',0,3,uv);attr('meta',4,4,m);attr('seed',5,1,new Float32Array(seed));attr('was',6,1,was);grow=old.size?0:1;
-  const first=!ready;if(first){from=4;T=0}layout();ready=true;annotate();layout();panel();if(sel>=0&&lens==0)choose(sel,false);dirty=true;
+    const x=Pt.x[i]=p[k*2]/100+(mix(id,3)-.5)*.24,y=Pt.y[i]=p[k*2+1]/100+(mix(id,4)-.5)*.24;uv.set(unit(x,y),i*3);size[i]=1.3+Math.min(52,23*X.weight(Pt.u[i]))}
+  shuffle=Array.from({length:NP},(_,i)=>i).sort((a,b)=>seed[a]-seed[b]);if(pinned>=0)pin=at.get(pinned)??-1;if(pin<0)tag.hidden=true;
+  if(gl){fixed.uv=upload(fixed.uv??gl.createBuffer(),uv);fixed.seed=upload(fixed.seed??gl.createBuffer(),seed)}
+  if(flight){drop(flight.from);flight=null}
+  if(was){   // everyone who is still there travels from where they were, newcomers fade in at their new place
+    const out=new Float32Array(NP*4),hue=new Float32Array(NP*2);for(let i=0;i<N;i++){const j=was.at.get(Pt.id[i]);hue[i*2+1]=Pt.c[i];if(j!==undefined){for(let k=0;k<4;k++)out[i*4+k]=was.out[j*4+k];hue[i*2]=was.hue[j*2]}}
+    layout0();retell({out,hue,globe:false,drift:0},was.id)
+  }else{layout0();facts();chapters();ready=true;measure();p=goal=0;   // at first the dots stand in the rosette around the globe
+    const out=new Float32Array(NP*4),hue=new Float32Array(NP*2);for(let i=0;i<N;i++){const t=seed[i]*6.2832*61,r=R*(1.12+.26*Math.sin(t*7.02)*Math.cos(t*.131));out.set([cx+Math.cos(t)*r,cy+Math.sin(t)*r,1.3,.55],i*4);hue[i*2+1]=Pt.c[i]}
+    if(sel>=0){const c=D.countries[sel];view.idle=false;view.lon=c.lon;view.lat=clamp(c.lat,-60,65);view.tz=2}fly({out,hue,globe:false,drift:0},0,2.6);show(true);scope()}
+  panel();dirty=true;
 }
-function flatMap(){ // no WebGL2: a plain dot map, everything else on the page still works
-  const c=canvas.getContext('2d');if(!c)return;const k=Math.min(W/360,(H-200)/180);c.fillStyle=getComputedStyle(root).getPropertyValue('--ink');c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle=getComputedStyle(document.body).color;c.clearRect(0,0,W,H);c.globalAlpha=.6;for(let i=0;i<N;i++){const s=size[i];c.fillRect(W/2+Pt.x[i]*k,H/2+50-Pt.y[i]*k,s,s)}}
+const layout0=()=>{const r=ready;ready=false;layout();ready=r};
+// What Facebook says about the pages, for the advertisers of one period. The page also works without it.
+async function pageInfo(ids){
+  if(!META.info)return null;try{const b=[...new Set(ids.map(i=>Math.floor(i/META.block)))],l=await Promise.all(b.map(k=>get(`data/q/${k}.json.gz`))),q=new Map(b.map((k,j)=>[k,l[j]]));
+    const take=(k,none)=>ids.map(i=>q.get(Math.floor(i/META.block))[k][i%META.block]??none);return{f:take('f',-1),b:take('b',-1),r:take('r',-1),p:take('p',0),k:take('k','9'),v:take('v','9')}}catch(e){console.warn('No page info:',e.message);return null}
+}
 (async()=>{
   try{
-    if(gl){dots=prog(VS,FS);ink=prog(LV,LF);vao=gl.createVertexArray();paint();layout();load('land.json').then(l=>{engrave(l);draw()});requestAnimationFrame(frame)}
-    const want=LENS.includes(location.hash.slice(1))?location.hash.slice(1):'spend';
-    [META,HEALTH,PLACES]=await Promise.all([load('data/meta.json'),load('data/health.json.gz'),load('places.json')]);
+    history.scrollRestoration='manual';if(gl){dots=prog(VS,FS);ink=prog(LV,LF);vao=gl.createVertexArray();load('land.json').then(l=>{engrave(l);dirty=true})}
+    let u;[META,HEALTH,PLACES,PEOPLE,MONTHS]=await Promise.all([load('data/meta.json'),load('data/health.json.gz'),load('places.json'),load('people.json').catch(()=>null),load('data/m.json.gz').catch(()=>null)]);
+    story=Math.max(0,NAMES.indexOf(location.hash.slice(1)));mark();
     META.reports=META.reports.filter(r=>r.end);META.last=META.reports.filter(r=>r.days=='30').map(r=>r.end).sort().pop();
     META.first=META.reports.map(r=>addDays(r.end,1-r.days)).sort()[0];META.targeting??=[];
     HEALTH.last=Object.values(HEALTH.files).flatMap(f=>Object.values(f).map(x=>x.last||'')).sort().pop();
-    lens=LENS.indexOf(want);document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.lens==want));
     const years=[];for(let y=+META.first.slice(0,4);y<=+META.last.slice(0,4);y++)years.push(y);
-    Ribbon.init({first:META.first,last:META.last,change:setPeriod,years:Promise.all(years.map(y=>get(`data/d/${y}.json.gz`).catch(()=>null))),country:()=>sel>=0?D.countries[sel]:null});
-    const u=new URLSearchParams(location.search),ok=x=>/^\d{4}-\d\d-\d\d$/.test(x||'')&&!isNaN(Date.parse(x)),n=Math.max(1,Math.min(3650,+u.get('days')||30));
+    Ribbon.init({first:META.first,last:META.last,change:setPeriod,years:Promise.all(years.map(y=>get(`data/d/${y}.json.gz`).catch(()=>null))),country:()=>sel>=0?D.countries[sel]:null});paint();
+    u=new URLSearchParams(location.search);const ok=x=>/^\d{4}-\d\d-\d\d$/.test(x||'')&&!isNaN(Date.parse(x)),n=clamp(+u.get('days')||30,1,3650);sel=PLACES.findIndex(c=>c.cc==u.get('country')?.toUpperCase());
+    await Promise.race([document.fonts?.load('600 13px "Schibsted Grotesk"'),new Promise(r=>setTimeout(r,900))]).catch(()=>{});   // label widths decide where the clusters fit
     await setPeriod(ok(u.get('from'))&&ok(u.get('to'))?u.get('from'):addDays(META.last,1-n),ok(u.get('from'))&&ok(u.get('to'))?u.get('to'):META.last,false);
-    if(gl){let last=[W,H];new ResizeObserver(()=>{const b=stage.getBoundingClientRect();if(b.width!=last[0]||b.height!=last[1]){last=[b.width,b.height];layout()}}).observe(stage);
-      document.fonts?.ready.then(()=>{for(const e of labels.children)e._w=undefined;layout()})}
-  }catch(e){console.error(e);$('#head').textContent='The archive did not load';$('#sub').textContent=`${e.message}. Reload the page to try again.`}
+    requestAnimationFrame(frame);let size0=[W,H];new ResizeObserver(()=>{const b=stage.getBoundingClientRect();if(Math.abs(b.width-size0[0])>1||Math.abs(b.height-size0[1])>1){size0=[b.width,b.height];layout()}}).observe(stage);
+    document.fonts?.ready.then(()=>{for(const e of labels.children)e._w=undefined;measure()});
+  }catch(e){console.error(e);steps.innerHTML='<section class="step on"><div><h2>The archive did not load</h2><p class="sub"></p></div></section>';steps.querySelector('.sub').textContent=`${e.message}. Reload the page to try again.`}
 })();
 }
