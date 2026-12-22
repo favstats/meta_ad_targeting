@@ -590,47 +590,76 @@ ensure_and_upload_release_asset <- function(file_path,
     )
   }
 
-  rsd <- post_asset()
-  if (httr::http_error(rsd)) {
-    status_code <- httr::status_code(rsd)
-    content_body <- tryCatch(httr::content(rsd), error = function(e) list())
-    err_codes <- if (is.list(content_body$errors)) {
-      vapply(content_body$errors, function(e) as.character(if (is.null(e$code)) "" else e$code), character(1))
-    } else {
-      character(0)
-    }
+  name_is_taken <- function(rsd) {
+    if (httr::status_code(rsd) != 422) return(FALSE)
+    tryCatch(
+      any(vapply(httr::content(rsd)$errors, function(e) identical(e$code, "already_exists"), logical(1))),
+      error = function(e) FALSE
+    )
+  }
 
-    if (status_code == 422 && "already_exists" %in% err_codes) {
-      if (!isTRUE(overwrite)) {
-        message("Asset already exists on ", tag, ": ", asset_name, " — skipping.")
+  delete_existing <- function(assets) {
+    matched <- purrr::keep(assets, ~ identical(.x$name, asset_name))
+    if (length(matched) == 0) {
+      assets <- get_all_assets(owner = r[[1]], repo = r[[2]], release_id = release$id, token = .token)
+      matched <- purrr::keep(assets, ~ identical(.x$name, asset_name))
+    }
+    if (length(matched) == 0) {
+      stop("Could not locate existing asset ID for ", asset_name, " on ", tag)
+    }
+    gh::gh(
+      "DELETE /repos/:owner/:repo/releases/assets/:id",
+      owner = r[[1]], repo = r[[2]], id = as.character(matched[[1]]$id), .token = .token
+    )
+  }
+
+  # GitHub can't replace an asset in place: the old one is deleted first, and from
+  # then on this process holds the only copy. So an error must not end the loop
+  # early. A delete can even report an error and still go through (HTTP 502), so
+  # after every delete the upload is tried again, whatever the delete reported.
+  waits <- if (isTRUE(overwrite)) c(0, 2, 4, 8, 16, 32) else numeric(0)
+  attempts <- length(waits) + 1
+
+  for (attempt in seq_len(attempts)) {
+    problem <- NULL
+    rsd <- tryCatch(post_asset(), error = function(e) {
+      problem <<- conditionMessage(e)
+      NULL
+    })
+
+    if (!is.null(rsd)) {
+      if (!httr::http_error(rsd)) {
+        print(paste0("Status CODE: ", httr::status_code(rsd)))
         return(rsd)
       }
-      matched <- purrr::keep(release$assets, ~ identical(.x$name, asset_name))
-      asset_id <- if (length(matched) > 0) {
-        as.character(matched[[1]]$id)
-      } else {
-        assets <- get_all_assets(owner = r[[1]], repo = r[[2]], release_id = release$id, token = .token)
-        matched_all <- purrr::keep(assets, ~ identical(.x$name, asset_name))
-        if (length(matched_all) > 0) as.character(matched_all[[1]]$id) else NA_character_
-      }
-      if (is.na(asset_id) || !nzchar(asset_id)) {
-        stop("Could not locate existing asset ID for ", asset_name, " on ", tag)
-      }
-      gh::gh(
-        "DELETE /repos/:owner/:repo/releases/assets/:id",
-        owner = r[[1]], repo = r[[2]], id = asset_id, .token = .token
+      problem <- sprintf(
+        "HTTP %s: %s", httr::status_code(rsd),
+        tryCatch(httr::content(rsd, as = "text", encoding = "UTF-8"), error = function(e) "")
       )
-      rsd <- post_asset()
+      if (name_is_taken(rsd)) {
+        if (!isTRUE(overwrite)) {
+          message("Asset already exists on ", tag, ": ", asset_name, " — skipping.")
+          return(rsd)
+        }
+        # Never delete on the last attempt: no upload would follow.
+        if (attempt < attempts) {
+          tryCatch(
+            delete_existing(if (attempt == 1) release$assets else list()),
+            error = function(e) message("Deleting the old ", asset_name, " reported: ", conditionMessage(e))
+          )
+        } else {
+          problem <- paste("could not delete the old file.", problem)
+        }
+      }
+    }
+
+    if (attempt < attempts) {
+      message("Upload attempt ", attempt, " of ", attempts, " for ", asset_name, " on ", tag, ": ", problem)
+      Sys.sleep(waits[attempt])
     }
   }
 
-  if (httr::http_error(rsd)) {
-    err_text <- tryCatch(httr::content(rsd, as = "text", encoding = "UTF-8"), error = function(e) "")
-    stop(sprintf("GitHub upload failed for %s on %s (HTTP %s): %s", asset_name, tag, httr::status_code(rsd), err_text))
-  }
-
-  print(paste0("Status CODE: ", httr::status_code(rsd)))
-  rsd
+  stop(sprintf("GitHub upload failed for %s on %s after %d attempt(s): %s", asset_name, tag, attempts, problem))
 }
 
 pb_upload_file_fr <- function (file, repo, tag, .token = gh::gh_token(), releases = NULL, dir = NULL, skip = FALSE) {

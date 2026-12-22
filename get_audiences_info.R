@@ -256,6 +256,7 @@ try({
     if (!(identical(old_info, infodat))) {
       print("################ UPLOAD INFO FILE ################")
 
+      upload_pending <- TRUE
       ensure_and_upload_release_asset(
         file_path = info_file,
         repo = "favstats/meta_ad_targeting",
@@ -263,6 +264,7 @@ try({
         body = "Page Info dataset",
         overwrite = TRUE
       )
+      upload_pending <- FALSE
 
       print(paste0("################ UPLOADED INFO FILE ################: ", sets$cntry))
     } else {
@@ -305,6 +307,12 @@ try({
 
 
 print("################ VERY END ################")
+
+# The try() above hides errors. A failed upload can leave the archive without this
+# file, so it has to turn the job red.
+if (exists("upload_pending") && upload_pending) {
+  stop("The page info file was not uploaded; see the error above.")
+}
 
 # arrow::read_parquet("https://github.com/favstats/meta_ad_targeting/releases/download/PageInfo/DK-page_info.parquet")
 # 
