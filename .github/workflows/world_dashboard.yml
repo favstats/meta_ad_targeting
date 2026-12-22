@@ -52,7 +52,7 @@ jobs:
 
       - name: Test
         run: |
-          node --test tests/test_period.mjs
+          node --test tests/test_period.mjs tests/test_place.mjs
           Rscript tests/test_world_data.R
 
       - name: Get the published site
