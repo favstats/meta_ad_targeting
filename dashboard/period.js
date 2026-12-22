@@ -24,20 +24,22 @@
   }
 
   // Adds up report files. kind: 0 exact amount, 1 always "100 or less", 2 no exchange rate.
+  // bare: ran ads without a disclaimer 0 never, 1 sometimes, 2 always, 9 unknown.
   // Rows come back sorted by spend.
   function combine(files, pages, countries) {
-    const slot = new Int32Array(pages).fill(-1), id = [], c = [], u = [], a = [], kind = [];
+    const slot = new Int32Array(pages).fill(-1), id = [], c = [], u = [], a = [], kind = [], bare = [];
     for (const f of files) countries.forEach((cc, k) => {
       const d = f[cc]; if (!d) return;
       for (let j = 0, p = 0; j < d.i.length; j++) {
         p += d.i[j]; let s = slot[p];
-        if (s < 0) { s = slot[p] = id.length; id.push(p); c.push(k); u.push(0); a.push(0); kind.push(1) }
+        if (s < 0) { s = slot[p] = id.length; id.push(p); c.push(k); u.push(0); a.push(0); kind.push(1); bare.push(9) }
         if (d.u[j] > 0) { u[s] += d.u[j]; kind[s] = 0 } else if (d.u[j] < 0 && kind[s] == 1) kind[s] = 2;
         if (d.a[j] > a[s]) a[s] = d.a[j];
+        if (d.d && d.d[j] != '9') { const v = +d.d[j]; bare[s] = bare[s] == 9 || bare[s] == v ? v : 1 }
       }
     });
     const o = Uint32Array.from(id, (_, i) => i).sort((x, y) => u[y] - u[x] || x - y), pick = v => Array.from(o, i => v[i]);
-    return { id: pick(id), c: pick(c), u: pick(u), a: pick(a), kind: pick(kind) };
+    return { id: pick(id), c: pick(c), u: pick(u), a: pick(a), kind: pick(kind), bare: pick(bare) };
   }
 
   // Targeting files look back 30 days, so take one for every 30 days of the period.

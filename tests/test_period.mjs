@@ -70,3 +70,10 @@ test('targeting snapshots follow the period, newest first', () => {
   assert.deepEqual(snapshots(s, '2026-10-01', '2026-12-19'), ['2026-12-20', '2026-11-05', '2026-10-08']);
   assert.deepEqual(snapshots(s, '2025-01-01', '2025-01-30'), []);
 });
+
+test('missing disclaimers add up over reports', () => {
+  const f = d => ({ US: { i: [0, 1, 1], u: [5, 5, 5], a: [1, 1, 1], ...(d && { d }) } });
+  const c = combine([f('020'), f(null), f('022')], 3, ['US']);
+  assert.deepEqual([0, 1, 2].map(id => c.bare[c.id.indexOf(id)]), [0, 2, 1]);   // never, always, sometimes
+  assert.deepEqual(combine([f(null)], 3, ['US']).bare, [9, 9, 9]);
+});

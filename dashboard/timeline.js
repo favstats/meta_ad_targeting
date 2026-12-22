@@ -1,4 +1,4 @@
-// The strip at the bottom: spend per day, with a window that can be dragged to any period.
+// The strip in the date drawer: spend per day, with a window that can be dragged to any period.
 const Ribbon=(()=>{
 const {addDays,between}=Period,$=s=>document.querySelector(s);
 const root=$('#time'),cv=$('#days'),win=$('#win'),hl=$('#hl'),hr=$('#hr'),from=$('#from'),to=$('#to'),msg=$('#timemsg');
@@ -58,6 +58,6 @@ root.addEventListener('keydown',e=>{const k={ArrowLeft:-1,ArrowRight:1,ArrowDown
 for(const e of[from,to])e.addEventListener('change',()=>{const f=from.value,t=to.value;if(!f||!t){place();return}if(f<o.first||t>o.last||f>t){say(f>t?'The first day has to come before the last day.':`The archive runs from ${long(o.first)} to ${long(o.last)}.`);return}a=f;b=t;apply()});
 $('#presets').addEventListener('click',e=>{const k=e.target.closest('button')?.dataset.n;if(k===undefined)return;a=+k?addDays(o.last,1-k):o.first;b=o.last;apply()});
 const say=t=>{msg.textContent=t;msg.hidden=!t};
-const busy=(i,all)=>{root.style.setProperty('--load',all?i/all:1);root.classList.toggle('busy',i<all);root.setAttribute('aria-busy',i<all)};
+const busy=(i,all)=>{const h=$('header');h.style.setProperty('--load',all?i/all:1);h.classList.toggle('busy',i<all);$('main').setAttribute('aria-busy',i<all)};
 return{init,set,draw,busy,say,done:()=>{}};
 })();

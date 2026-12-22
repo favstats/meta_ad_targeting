@@ -13,6 +13,8 @@
 #   t/<date>.json.gz         targeting in the 30 days up to <date>: one a week, plus the latest
 #   n/<block>.json.gz        advertiser names, 8192 per block
 #   p/<block>.json.gz        page ids for the same blocks; only this script reads them
+#   q/<block>.json.gz        what Facebook says about each advertiser's page: followers, age, kind
+#   m.json.gz                spend per country in the 30 days up to each month's end, since 2022
 #   d/<year>.json.gz         spend per country and day, for the timeline
 #   meta.json                what exists
 #   health.json.gz            which files each scraper has archived, and its last runs
@@ -25,6 +27,8 @@ HUB <- "https://github.com/favstats/"
 WINDOWS <- c(`1` = "yesterday", `7` = "last_7_days", `30` = "last_30_days")
 FIRST_RATES <- as.Date("2024-03-06")   # the exchange rate archive starts here
 BLOCK <- 8192L   # advertisers per name file; changing it means rebuilding the data
+FORMAT <- 2L     # raise this when r/ or t/ files gain a field: older ones are then built again
+FIRST_MONTH <- "2022-09-30"   # from here on nearly every country has reports
 
 write_gz <- function(x, file) {
   dir.create(dirname(file), recursive = TRUE, showWarnings = FALSE)
@@ -50,6 +54,17 @@ budget <- new.env()
 budget$left <- Inf
 stop_run <- function(why) stop(structure(class = c("stop_run", "error", "condition"), list(message = why, call = NULL)))
 
+# Downloads what exists. Files that are missing on the server are simply not there afterwards.
+fetch <- function(urls, out) {
+  cfg <- tempfile()
+  on.exit(unlink(cfg))
+  writeLines(sprintf('url = "%s"\noutput = "%s"', urls, out), cfg)
+  codes <- suppressWarnings(system2("curl", c("-sfL", "--parallel", "--parallel-max", "12", "--retry", "2", "--connect-timeout", "20",
+    "--max-time", "120", "-w", shQuote("%{http_code}\\n"), "--config", shQuote(cfg)), stdout = TRUE, stderr = FALSE))
+  budget$left <- budget$left - length(urls)
+  if (any(codes %in% c("403", "429"))) stop_run("GitHub is refusing downloads for now")
+}
+
 download_assets <- function(dataset, country, window, date, dir) {
   if (budget$left < length(country)) stop_run("reached the file limit for one run")
   dir.create(dir, recursive = TRUE, showWarnings = FALSE)
@@ -58,13 +73,7 @@ download_assets <- function(dataset, country, window, date, dir) {
   for (place in places(dataset, date)) {
     todo <- !file.exists(out)
     if (!any(todo)) break
-    cfg <- tempfile()
-    writeLines(sprintf('url = "%s%s/%s.%s"\noutput = "%s"', HUB, sprintf(place, country[todo], window), date, ext, out[todo]), cfg)
-    codes <- suppressWarnings(system2("curl", c("-sfL", "--parallel", "--parallel-max", "12", "--retry", "2", "--connect-timeout", "20",
-      "--max-time", "120", "-w", shQuote("%{http_code}\\n"), "--config", shQuote(cfg)), stdout = TRUE, stderr = FALSE))
-    unlink(cfg)
-    budget$left <- budget$left - sum(todo)
-    if (any(codes %in% c("403", "429"))) stop_run("GitHub is refusing downloads for now")
+    fetch(sprintf("%s%s/%s.%s", HUB, sprintf(place, country[todo], window), date, ext), out[todo])
   }
   setNames(out, country)[file.exists(out)]
 }
@@ -73,7 +82,15 @@ download_assets <- function(dataset, country, window, date, dir) {
 rates_on <- local({
   cache <- list()
   function(date) {
-    date <- max(as.Date(date), FIRST_RATES)
+    date <- as.Date(date)
+    if (date < FIRST_RATES) {   # older days come from another free source; the two agree to about 1%
+      day <- as.character(date)
+      if (is.null(cache[[day]])) {
+        got <- fromJSON(sprintf("https://api.frankfurter.dev/v2/rates?date=%s&base=USD", day))
+        cache[[day]] <<- c(usd = 1, setNames(got$rate, tolower(got$quote)))
+      }
+      return(cache[[day]])
+    }
     for (back in 0:10) {
       day <- as.character(date - back)
       if (is.null(cache[[day]])) {
@@ -103,7 +120,8 @@ read_report <- function(country, file) {
   a <- parse_amount(x[[col]])
   cur <- sub("amount_spent_?", "", col)
   data.table(cc = country, pid = as.character(x$page_id), name = as.character(x$page_name), amount = a$amount, small = a$small,
-             ads = as.numeric(x$number_of_ads_in_library), cur = if (nzchar(cur)) cur else NA_character_,
+             ads = as.numeric(x$number_of_ads_in_library),
+             bare = if ("disclaimer" %in% names(x)) x$disclaimer %in% "These ads ran without a disclaimer" else NA, cur = if (nzchar(cur)) cur else NA_character_,
              end = if ("date" %in% names(x)) as.character(x$date) else NA_character_)[!is.na(pid)]
 }
 
@@ -118,7 +136,7 @@ read_reports <- function(files, asset_date) {
   rate[["vef"]] <- NA   # Meta still reports old bolivars, which no source prices correctly
   d[, usd := amount / rate[tolower(cur)]]
   list(end = end_date, pages = d[, .(name = name[which.max(amount)], usd = sum(usd), small = all(small), ads = sum(ads, na.rm = TRUE),
-                                     cur = cur[1]), by = .(cc, pid)])
+                                     cur = cur[1], bare = any(bare) + all(bare)), by = .(cc, pid)])
 }
 
 # Advertisers keep one number for good, so files from different days fit together.
@@ -133,20 +151,28 @@ number_pages <- function(state, pages) {
 }
 
 # u: dollars, 0 for "100 or less", -1 when the currency has no rate.
+# d: ran ads without a disclaimer 0 never, 1 partly, 2 always, 9 unknown.
 pack_pages <- function(p) {
   p <- p[order(id)]
   p[, u := fifelse(small, 0, fifelse(is.na(usd), -1, pmax(1, round(usd))))]
-  sapply(split(p, by = "cc"), function(d) list(i = I(c(d$id[1], diff(d$id))), u = I(d$u), a = I(d$ads)), simplify = FALSE)
+  if (!"bare" %in% names(p)) p[, bare := NA_integer_]
+  sapply(split(p, by = "cc"), function(d) list(i = I(c(d$id[1], diff(d$id))), u = I(d$u), a = I(d$ads),
+                                                  d = paste(fcoalesce(d$bare, 9L), collapse = "")), simplify = FALSE)
 }
 
-# Highest-value method per advertiser, and spend-weighted shares per country.
-read_targeting <- function(files, spend) {
+# Highest-value method per advertiser, and spend-weighted shares per country. Then, per advertiser:
+#   s  gender   0 everyone, 1 at least half of the spend on women only, 2 on men only, 3 unknown
+#   l  place    the finest level used: 0 country or wider, 1 region, 2 town, 3 postcode, 9 unknown
+#   o  ages     0 all adults, 1 nobody over 44, 2 nobody under 45, 3 another cut, 9 unknown
+#   x  keeps out  1 people on its own lists, 2 people in some places, 3 both
+#   h  the interest behind most of its spend, as a place in `cloud`; -1 for none of those
+read_targeting <- function(files, spend, least = 30L) {
   d <- rbindlist(Map(function(iso, file) {   # the files have a `country` column of their own
     x <- tryCatch(as.data.table(arrow::read_parquet(file)), error = function(e) NULL)
     if (is.null(x) || !all(c("page_id", "type", "value", "total_spend_pct") %in% names(x))) return(NULL)
-    for (k in setdiff(c("is_exclusion", "custom_audience_type", "no_data"), names(x))) x[, (k) := NA_character_]
+    for (k in setdiff(c("is_exclusion", "custom_audience_type", "no_data", "location_type"), names(x))) x[, (k) := NA_character_]
     x[, .(cc = iso, pid = as.character(page_id), type, value = as.character(value), pct = as.numeric(total_spend_pct),
-          out = tolower(as.character(is_exclusion)) %in% "true", kind = as.character(custom_audience_type),
+          out = tolower(as.character(is_exclusion)) %in% "true", kind = as.character(custom_audience_type), where = as.character(location_type),
           none = toupper(as.character(no_data)) %in% "TRUE")]
   }, names(files), files))
   if (!nrow(d)) return(NULL)
@@ -157,15 +183,156 @@ read_targeting <- function(files, spend) {
              df = top(pct[type == "custom_audience" & !out & kind %in% "HAS_DFCA_INCLUSION" & !is.na(pct)]),
              de = top(pct[type == "detailed" & !out & !is.na(pct)])), by = .(cc, pid)]
   m[, g := fifelse(la > 0, 0L, fifelse(ca > 0 | df > 0, 1L, fifelse(de > 0, 2L, 3L)))]
+  sex <- d[type == "gender", .(w = top(pct[value == "Women" & !is.na(pct)]), m = top(pct[value == "Men" & !is.na(pct)])), by = .(cc, pid)]
+  m[sex, on = .(cc, pid), s := fifelse(i.w >= .5, 1L, fifelse(i.m >= .5, 2L, 0L))]
+  loc <- d[type == "location" & !out & pct > 0 & !where %in% c("Unknown", NA)]
+  loc[, level := fifelse(where %in% c("countries", "country_groups"), 0L, fifelse(where == "regions", 1L, fifelse(where == "zips", 3L, 2L)))]
+  m[, c("l", "o", "x") := NA_integer_]
+  if (nrow(loc)) m[loc[, .(level = max(level)), by = .(cc, pid)], on = .(cc, pid), l := i.level]
+  span <- d[type == "age" & pct >= .5]
+  if (nrow(span)) span <- span[, .(lo = min(as.integer(sub("\\D.*", "", value))), hi = max(as.integer(sub("\\D.*", "", value)))), by = .(cc, pid)]
+  if (nrow(span)) m[span, on = .(cc, pid), o := fifelse(i.lo >= 45L, 2L, fifelse(i.hi <= 44L, 1L, fifelse(i.lo <= 18L & i.hi >= 65L, 0L, 3L)))]
+  not <- d[out & pct > 0, .(x = any(type == "custom_audience") + 2L * any(type == "location")), by = .(cc, pid)]
+  if (nrow(not)) m[not, on = .(cc, pid), x := i.x]
+  setnafill(m, fill = 3L, cols = "s"); setnafill(m, fill = 9L, cols = c("l", "o")); setnafill(m, fill = 0L, cols = "x")
   m <- spend[m, on = .(cc, pid), nomatch = NULL]
   paid <- m[!is.na(usd) & usd > 0]
   shares <- paid[, .(u = sum(usd), la = sum(usd * la), ca = sum(usd * ca), df = sum(usd * df), de = sum(usd * de)), by = cc]
   age <- d[type == "age"][paid[, .(cc, pid, usd)], on = .(cc, pid), nomatch = NULL][, .(s = sum(usd * pct, na.rm = TRUE)), by = .(cc, value)]
   int <- d[type == "detailed" & !out, .(pct = max(pct)), by = .(cc, pid, value)][paid[, .(cc, pid, usd)], on = .(cc, pid), nomatch = NULL]
+  # The cloud: common interests, so that one big advertiser cannot put its own taste on the map.
+  # Meta lists some twice, as "Charity (social cause)" and "Charity (social causes)", so the part in brackets goes.
+  plain <- function(x) { x <- sub(" *\\([^()]*\\)$", "", x); paste0(toupper(substr(x, 1, 1)), substring(x, 2)) }
+  likes <- d[type == "detailed" & !out & pct > 0, .(pct = max(pct)), by = .(cc, pid, name = plain(value))]
+  cloud <- likes[paid[, .(cc, pid, usd)], on = .(cc, pid), nomatch = NULL][, .(s = sum(usd * pct), n = .N), by = name][n >= least][order(-s)][seq_len(min(.N, 26L))]$name
+  main <- likes[name %in% cloud][order(-pct, match(name, cloud))][, .(h = match(name[1], cloud) - 1L), by = .(cc, pid)]
+  m[, h := -1L]
+  if (nrow(main)) m[main, on = .(cc, pid), h := i.h]
+  zips <- loc[level == 3L, .(n = uniqueN(value)), by = .(cc, pid)][m[, .(cc, pid, id)], on = .(cc, pid), nomatch = NULL][order(-n, id)]
+  zips <- zips[seq_len(min(.N, 3L)), .(id, n)]
   int <- rbind(int, copy(int)[, cc := "ZZ"])   # ZZ is the world: country lists are cut short, so they can't be added up
   int <- int[, .(s = sum(usd * pct), n = .N), by = .(cc, value)][n >= 2 & s >= 1][order(cc, -s)]
   int <- int[rowid(cc) <= fifelse(cc == "ZZ", 60L, 15L)]
-  list(groups = m[, .(cc, id, g)], shares = shares, age = age, int = int)
+  list(groups = m[, .(cc, id, g, s, l, o, x, h)], shares = shares, age = age, int = int, cloud = cloud, zips = as.list(zips))
+}
+
+# Page events look like "CREATION: 2010-02-15 08:00:00". Born counts months since January 2004.
+page_events <- function(x) {
+  x <- as.matrix(x)
+  made <- startsWith(x, "CREATION: ") & !is.na(x)
+  at <- apply(made, 1, function(r) which(r)[1])
+  day <- as.Date(substr(x[cbind(seq_len(nrow(x)), at)], 11, 20), optional = TRUE)
+  born <- (as.integer(format(day, "%Y")) - 2004L) * 12L + as.integer(format(day, "%m")) - 1L
+  list(born = fcoalesce(as.integer(born), -1L),
+       renames = fifelse(is.na(at), -1L, as.integer(rowSums(startsWith(x, "NAME_CHANGE: ") & !is.na(x)))))
+}
+
+# Facebook has over 500 page categories. The first pattern that fits wins; 6 is everything commercial, 9 no category.
+KINDS <- c(`0` = "politician|political candidate|government official|elected official",
+           `1` = "political|^politics$",
+           `4` = "news|media/|^media$|newspaper|magazine|^tv|radio|broadcasting|journalist|publisher|editorial|podcast",
+           `3` = "government|public service|city hall|town hall|town/city|^city$|consulate|embassy",
+           `2` = "non-?profit|non-governmental|charit|^cause$|community|environmental conservation|social service|religious|youth organi|trade union|labou?r union|^organi[sz]ation$",
+           `5` = "public figure|creator|blog|artist|writer|author|musician|entrepreneur|sportsperson|athlete|comedian|actor|^profile$|fan page|personality|speaker|^interest$|just for fun")
+page_kind <- function(x) {
+  k <- fifelse(is.na(x) | !nzchar(x), 9L, 6L)
+  for (i in rev(seq_along(KINDS))) k[grepl(KINDS[i], tolower(x))] <- as.integer(names(KINDS)[i])
+  k
+}
+
+# Page info of the advertisers we know. Addresses and phone numbers in these files are never read.
+read_page_info <- function(files, wanted) {
+  d <- rbindlist(lapply(files, function(f) {
+    keep <- c("page_id", "likes", "page_category", "page_verification", "tstamp")
+    x <- tryCatch(as.data.table(arrow::read_parquet(f, col_select = tidyselect::any_of(c(keep, paste0("event", c("", 1:20)))))), error = function(e) NULL)
+    if (is.null(x) || !"page_id" %in% names(x)) return(NULL)
+    x <- x[as.character(page_id) %in% wanted]
+    if (!nrow(x)) return(NULL)
+    for (k in setdiff(keep, names(x))) x[, (k) := NA]
+    e <- grep("^event", names(x), value = TRUE)
+    ev <- if (length(e)) page_events(x[, ..e]) else list(born = -1L, renames = -1L)
+    x[, .(pid = as.character(page_id), likes = suppressWarnings(as.numeric(likes)), kind = page_kind(as.character(page_category)),
+          blue = page_verification %in% "BLUE_VERIFIED", at = as.numeric(as.POSIXct(tstamp)), born = ev$born, renames = ev$renames)]
+  }))
+  if (!nrow(d)) return(d)
+  d[, likes := signif(likes, 2)]   # two digits are plenty, and then the files rarely change
+  unique(d[order(-at, -likes)], by = "pid")
+}
+
+# Lines page info up with advertiser numbers. p has the same number for one page in several countries, else 0.
+pack_info <- function(ids, info) {
+  x <- info[ids, on = "pid"]
+  multi <- ids[pid != "0", .(n = .N, first = min(id)), by = pid][n > 1][order(first)]$pid
+  list(f = fcoalesce(x$likes, -1), b = fcoalesce(x$born, -1L), r = fcoalesce(x$renames, -1L),
+       k = paste(fcoalesce(x$kind, 9L), collapse = ""), v = paste(fcoalesce(as.integer(x$blue), 9L), collapse = ""),
+       p = fcoalesce(match(ids$pid, multi), 0L))
+}
+
+# Two releases hold page info: one refreshed daily for a few thousand pages, and a large one of May 2025.
+# Both are read again every week, and sooner while the list of advertisers still grows quickly.
+add_page_info <- function(state, dir, countries, tmp) {
+  old <- state$info
+  if (length(old) && as.Date(old$date) > Sys.Date() - 7 && nrow(state$ids) < old$pages * 1.05) return(FALSE)
+  if (budget$left < 2 * length(countries)) stop_run("reached the file limit for one run")
+  dir.create(tmp, recursive = TRUE, showWarnings = FALSE)
+  info <- rbindlist(lapply(c("PageInfo", "MetaPageInfos"), function(release) {
+    out <- file.path(tmp, paste0(countries, ".parquet"))
+    fetch(sprintf("%smeta_ad_targeting/releases/download/%s/%s-page_info.parquet", HUB, release, countries), out)
+    d <- read_page_info(out[file.exists(out)], unique(state$ids$pid))
+    unlink(tmp, recursive = TRUE); dir.create(tmp, recursive = TRUE)
+    d
+  }))
+  if (!nrow(info)) return(FALSE)
+  info <- unique(info[order(-at)], by = "pid")
+  ids <- state$ids[order(id)]
+  q <- pack_info(ids, info)
+  for (b in unique(ids$id %/% BLOCK)) {
+    from <- b * BLOCK + 1L; to <- min(nrow(ids), from + BLOCK - 1L)
+    write_gz(list(f = I(q$f[from:to]), b = I(q$b[from:to]), r = I(q$r[from:to]), k = substr(q$k, from, to), v = substr(q$v, from, to), p = I(q$p[from:to])),
+             file.path(dir, "q", paste0(b, ".json.gz")))
+  }
+  state$info <- list(date = as.character(Sys.Date()), pages = nrow(ids), known = sum(q$f >= 0))
+  message(sprintf("Page info for %d of %d advertisers", state$info$known, nrow(ids)))
+  TRUE
+}
+
+month_ends <- function(first, latest) {
+  d <- seq(as.Date(format(as.Date(first), "%Y-%m-01")), as.Date(latest), by = "month")
+  ends <- as.character(seq(d[1], by = "month", length.out = length(d) + 1L)[-1] - 1L)
+  ends[ends < as.character(latest)]
+}
+
+# The report files closest to a month's end, on the day most countries have one. Files are named a day after their report.
+month_asset <- function(coverage, end) {
+  days <- as.character(as.Date(end) + c(1, 0, 2, -1, -2, 3, -3))
+  have <- lapply(days, function(d) countries_on(coverage, "reports", WINDOWS[["30"]], d)$have)
+  best <- which.max(lengths(have))
+  list(date = days[best], have = have[[best]])
+}
+
+month_row <- function(end, pages) {
+  by_cc <- pages[, .(usd = round(sum(usd, na.rm = TRUE)), n = .N), by = cc]
+  big <- pages[usd > 0][order(-usd)][seq_len(min(.N, 3L))]
+  list(end = end, usd = as.list(setNames(by_cc$usd, by_cc$cc)), n = as.list(setNames(by_cc$n, by_cc$cc)),
+       top = list(name = I(big$name), cc = I(big$cc), usd = I(round(big$usd))))
+}
+
+add_months <- function(state, dir, coverage, latest, tmp) {
+  file <- file.path(dir, "m.json.gz")
+  rows <- if (file.exists(file)) { con <- gzfile(file, "rb"); x <- fromJSON(readLines(con, warn = FALSE, encoding = "UTF-8"), simplifyVector = FALSE); close(con); x } else list()
+  added <- FALSE
+  for (end in setdiff(rev(month_ends(FIRST_MONTH, latest)), names(rows))) {
+    on <- month_asset(coverage, end)
+    if (length(on$have) < 100) next
+    got <- read_reports(download_assets("reports", on$have, WINDOWS[["30"]], on$date, tmp), on$date)
+    unlink(tmp, recursive = TRUE)
+    if (is.null(got)) next
+    rows[[end]] <- month_row(got$end, got$pages)
+    write_gz(rows[order(names(rows))], file)   # each month is kept as soon as it is there
+    message(sprintf("Month to %s: %d countries, $%s", got$end, uniqueN(got$pages$cc), format(round(sum(got$pages$usd, na.rm = TRUE)), big.mark = ",")))
+    added <- TRUE
+  }
+  added
 }
 
 in_ranges <- function(ranges, date) length(ranges) > 0 && any(ranges[, 1] <= date & ranges[, 2] >= date)
@@ -183,8 +350,8 @@ countries_on <- function(coverage, dataset, window, date) {
 load_state <- function(dir) {
   s <- new.env()
   s$ids <- data.table(cc = character(), pid = character(), name = character(), id = integer())
-  s$done <- data.table(days = character(), asset = character(), end = character(), have = integer(), missing = character())
-  s$snaps <- data.table(asset = character(), end = character())
+  s$done <- data.table(days = character(), asset = character(), end = character(), have = integer(), missing = character(), v = integer())
+  s$snaps <- data.table(asset = character(), end = character(), v = integer())
   s$daily <- data.table(end = character(), cc = character(), usd = numeric())
   s$dirty <- s$years <- integer()
   file <- file.path(dir, "meta.json")
@@ -192,6 +359,8 @@ load_state <- function(dir) {
   meta <- fromJSON(file)
   s$done <- as.data.table(meta$reports)
   if (length(meta$targeting)) s$snaps <- as.data.table(meta$targeting)
+  for (x in list(s$done, s$snaps)) if (!"v" %in% names(x)) x[, v := 1L]
+  s$info <- meta$info
   blocks <- seq_len(ceiling(meta$pages / BLOCK)) - 1L
   s$ids <- rbindlist(lapply(blocks, function(b) {
     p <- read_gz(file.path(dir, "p", paste0(b, ".json.gz")))
@@ -220,7 +389,7 @@ save_state <- function(s, dir) {
   }
   s$dirty <- s$years <- integer()
   write(toJSON(list(built = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), pages = nrow(s$ids), block = BLOCK,
-                    reports = s$done[order(days, end)], targeting = s$snaps[order(asset)]), auto_unbox = TRUE),
+                    reports = s$done[order(days, end)], targeting = s$snaps[order(asset)], info = s$info), auto_unbox = TRUE),
         file.path(dir, "meta.json"))
 }
 
@@ -232,13 +401,15 @@ wanted <- function(date, latest) {
   c("1", if (recent || n %% 7L == 0L) "7", if (recent || n %% 10L == 0L) "30")
 }
 
+# Build a date once, and again only if more countries have arrived since or the files have gained a field.
+is_due <- function(before, have) !nrow(before) || before$have < have || before$v < FORMAT
+
 add_reports <- function(state, dir, coverage, date, latest, tmp) {
   added <- FALSE
   for (d in wanted(date, latest)) {
     on <- countries_on(coverage, "reports", WINDOWS[[d]], date)
     before <- state$done[days == d & asset == date]
-    # Build a date once, and again only if more countries have arrived since.
-    if (!length(on$have) || (nrow(before) && before$have >= length(on$have))) next
+    if (!length(on$have) || !is_due(before, length(on$have))) next
     added <- TRUE
     files <- download_assets("reports", on$have, WINDOWS[[d]], date, file.path(tmp, d))
     complete <- length(files) >= length(on$have) * .97
@@ -247,9 +418,9 @@ add_reports <- function(state, dir, coverage, date, latest, tmp) {
     unlink(file.path(tmp, d), recursive = TRUE)
     if (is.null(got)) next
     pages <- got$pages
-    row <- data.table(days = d, asset = date, end = got$end, have = if (complete) length(on$have) else length(files), missing = paste(setdiff(on$due, pages$cc), collapse = " "))
+    row <- data.table(days = d, asset = date, end = got$end, have = if (complete) length(on$have) else length(files), missing = paste(setdiff(on$due, pages$cc), collapse = " "), v = FORMAT)
     # When Meta stands still, several assets hold the same report. Keep the fullest.
-    same <- state$done[days == d & end == row$end & asset != date]
+    same <- state$done[days == d & end == row$end & asset != date & v == FORMAT]
     state$done <- rbind(state$done[!(days == d & asset == date)], row)
     if (nrow(same) && max(same$have) >= row$have) next
     pages[, id := number_pages(state, pages)]
@@ -265,7 +436,7 @@ add_reports <- function(state, dir, coverage, date, latest, tmp) {
 }
 
 add_targeting <- function(state, dir, coverage, date, tmp) {
-  if (date %in% state$snaps$asset) return(FALSE)
+  if (date %in% state$snaps[v >= FORMAT]$asset) return(FALSE)
   on <- countries_on(coverage, "targeting", "last_30_days", date)
   ends <- state$done[days == "30" & abs(as.integer(as.Date(end) - as.Date(date))) <= 4]
   if (length(on$have) < .8 * length(on$due) || !nrow(ends)) return(FALSE)
@@ -277,7 +448,9 @@ add_targeting <- function(state, dir, coverage, date, tmp) {
   t <- read_targeting(files, spend)
   unlink(file.path(tmp, "t"), recursive = TRUE)
   if (is.null(t)) return(FALSE)
-  out <- sapply(split(t$groups[order(id)], by = "cc"), function(d) list(i = I(c(d$id[1], diff(d$id))), g = paste(d$g, collapse = "")), simplify = FALSE)
+  # h uses letters, so that every advertiser takes one character: a is the first interest, "." none
+  out <- sapply(split(t$groups[order(id)], by = "cc"), function(d) c(list(i = I(c(d$id[1], diff(d$id)))),
+    lapply(d[, .(g, s, l, o, x)], paste, collapse = ""), list(h = paste(c(".", letters)[d$h + 2L], collapse = ""))), simplify = FALSE)
   ages <- c(as.character(13:64), "65+")
   for (k in t$shares$cc) {
     s <- t$shares[cc == k]
@@ -289,9 +462,9 @@ add_targeting <- function(state, dir, coverage, date, tmp) {
     if (nrow(n)) out[[k]]$int <- list(n = I(n$value), s = I(round(n$s)))
   }
   world <- t$int[cc == "ZZ"]
-  out$ZZ <- list(int = list(n = I(world$value), s = I(round(world$s))))
+  out$ZZ <- list(int = list(n = I(world$value), s = I(round(world$s))), cloud = I(t$cloud), zips = lapply(t$zips, I))
   write_gz(out, file.path(dir, "t", paste0(date, ".json.gz")))
-  state$snaps <- rbind(state$snaps, data.table(asset = date, end = end_date))
+  state$snaps <- rbind(state$snaps[asset != date], data.table(asset = date, end = end_date, v = FORMAT))
   message(sprintf("%s  targeting for %d countries, %d advertisers", date, length(out) - 1L, nrow(t$groups)))
   TRUE
 }
@@ -329,7 +502,7 @@ if (sys.nframe() == 0L) {
   tmp <- tempfile()
   added <- 0L
   ended <- tryCatch({
-    newest_targeting <- FALSE
+    newest_targeting <- extras <- FALSE
     for (date in rev(as.character(seq(as.Date(first), as.Date(latest), by = "day")))) {
       new <- add_reports(state, dir, cov$coverage, date, latest, tmp)
       if (weekly(date) || !newest_targeting) {
@@ -337,6 +510,12 @@ if (sys.nframe() == 0L) {
         newest_targeting <- newest_targeting || date %in% state$snaps$asset
       }
       added <- added + new
+      if (!extras && newest_targeting) {   # the newest day first, then what the stories need, then history
+        extras <- TRUE
+        save_state(state, dir)
+        add_page_info(state, dir, unique(cov$coverage$country), file.path(tmp, "q"))
+        add_months(state, dir, cov$coverage, latest, file.path(tmp, "m"))
+      }
       if (new && added %% 25 == 0) save_state(state, dir)   # a crash keeps most of the work
     }
     "nothing left to add"
