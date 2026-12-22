@@ -52,7 +52,9 @@ jobs:
 
           pages_dir="$RUNNER_TEMP/gh-pages"
           if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
-            git clone --depth 1 --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$pages_dir"
+            # Sparse: only the files at the top. world/ belongs to the world dashboard,
+            # is large, and is neither downloaded nor touched here.
+            git clone --depth 1 --filter=blob:none --sparse --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$pages_dir"
           else
             git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$pages_dir"
             cd "$pages_dir"
@@ -72,7 +74,7 @@ jobs:
             exit 0
           fi
           git commit -m "Publish coverage dashboard"
-          git push origin gh-pages
+          git push origin gh-pages || { git pull --rebase origin gh-pages && git push origin gh-pages; }
 
       # Runs last, so a stale-data alert never blocks the dashboard from
       # publishing. A failure here emails the repo owner - which is the piece

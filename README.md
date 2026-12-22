@@ -21,6 +21,20 @@ keeps the maintenance work going and helps me develop new features 😊
 
 ------------------------------------------------------------------------
 
+## Dashboards
+
+- [World dashboard](https://favstats.github.io/meta_ad_targeting/world/):
+  who spends on political and issue ads, where, and how they target, for
+  any period you pick. Add `?from=2026-11-01&to=2026-11-30` or `?days=90`
+  to the address to link to a period.
+- [Coverage](https://favstats.github.io/meta_ad_targeting/): which files
+  the archive holds.
+
+The world dashboard lives in `dashboard/`. The `World Dashboard` workflow
+prepares its data with `scripts/build_world_data.R` and publishes both.
+
+------------------------------------------------------------------------
+
 ## Purpose
 
 > Meta’s advertising platform only provides data for limited, predefined
