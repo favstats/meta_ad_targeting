@@ -1,0 +1,75 @@
+name: "World Dashboard"
+
+# Publishes dashboard/ and its data to GitHub Pages under /world/.
+# Each run adds new report days, then fills in older ones until the archive is complete.
+on:
+  schedule:
+    - cron: "52 1,8,14,20 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "dashboard/**"
+      - "scripts/build_world_data.R"
+      - ".github/workflows/world_dashboard.yml"
+  workflow_dispatch:
+    inputs:
+      files:
+        description: "Most files to download in this run"
+        default: "6000"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: world-dashboard
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      # Pages rebuilds the site for pushes made with GH_PAT, as in the coverage workflow.
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      FILES: ${{ inputs.files || '6000' }}
+      LC_ALL: C.UTF-8
+    steps:
+      - name: Setup - Checkout repo
+        uses: actions/checkout@v4
+      - name: Setup R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: "release"
+          use-public-rspm: true
+      - name: Setup R dependencies
+        uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: |
+            any::arrow
+            any::data.table
+            any::jsonlite
+
+      - name: Test
+        run: |
+          node --test tests/test_period.mjs
+          Rscript tests/test_world_data.R
+
+      - name: Get the published site
+        run: git clone --quiet --depth 1 --branch gh-pages "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$RUNNER_TEMP/site"
+
+      - name: Add data
+        run: Rscript scripts/build_world_data.R "$RUNNER_TEMP/site/world/data" "$RUNNER_TEMP/site/coverage.json" "$FILES"
+
+      - name: Publish
+        run: |
+          cp dashboard/*.html dashboard/*.css dashboard/*.js dashboard/*.json "$RUNNER_TEMP/site/world/"
+          cd "$RUNNER_TEMP/site"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A world
+          if git diff --cached --quiet; then echo "Nothing new to publish."; exit 0; fi
+          git commit --quiet -m "Publish world dashboard"
+          # The coverage dashboard shares this branch, so it may have moved in the meantime.
+          for try in 1 2 3; do git push --quiet origin gh-pages && exit 0; git pull --quiet --rebase origin gh-pages; done
+          exit 1
