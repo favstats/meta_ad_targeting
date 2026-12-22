@@ -15,7 +15,7 @@ header{position:sticky;top:0;z-index:6;display:flex;align-items:center;gap:24px;
 header::after{content:"";position:absolute;left:0;bottom:-1px;height:2px;width:100%;background:var(--mark);transform-origin:0 0;transform:scaleX(var(--done,0))}
 header.busy::after{transform:scaleX(var(--load,0));transition:transform .2s}
 h1{font:600 19px/1.1 var(--num);margin:0;white-space:nowrap}
-nav{display:flex;gap:4px}
+nav,#tools{flex:none}nav{display:flex;gap:4px}
 nav button,#tools>button{border:0;background:none;padding:0 14px;min-height:44px;color:var(--soft);font-weight:500;border-radius:22px;white-space:nowrap}
 nav button:hover,#tools>button:hover{color:var(--ink)}
 nav button[aria-current=true],#tools>button[aria-expanded=true]{background:var(--ink);color:var(--paper)}
@@ -54,6 +54,11 @@ main{position:relative}
 .act{display:grid;gap:8px;justify-items:start;margin-top:22px;pointer-events:none}.step.on .act{pointer-events:auto}
 .act button{border:1px solid var(--ink);background:var(--paper);padding:0 18px;min-height:46px;border-radius:23px;font-weight:500}
 .act button:hover{background:var(--field)}.act button:last-child{background:var(--ink);color:var(--paper)}.act button:last-child:hover{background:color-mix(in srgb,var(--ink) 86%,var(--paper))}
+#labels .pic{display:block;text-align:center;text-decoration:none;color:var(--ink);white-space:normal;line-height:1.25;pointer-events:auto;border-radius:10px;font-size:14px;transition:background .2s}
+#labels .pic:hover{background:color-mix(in srgb,var(--mark) 12%,transparent)}#labels .pic:hover b{text-decoration:underline;text-underline-offset:3px}#labels .pic span{display:block;color:var(--soft);font-size:13px}
+.who,.refs{list-style:none;margin:18px 0 0;padding:0}.step .who,.step .refs{pointer-events:none}.step.on .who,.step.on .refs{pointer-events:auto}
+.who{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}.who a{display:block;padding:8px 0;border-top:1px solid var(--rule);text-decoration:none;line-height:1.3}.who b{display:block;font-weight:600}.who span{color:var(--soft);font-size:14px;overflow-wrap:anywhere}.who a:hover b{text-decoration:underline;text-underline-offset:3px}
+.refs li{padding:5px 0;font-size:15px;line-height:1.35}.refs a{font-weight:600;text-decoration-thickness:1px}.refs span{color:var(--soft)}.refs a:hover{color:var(--mark)}
 #scope{position:absolute;left:24px;top:20px;z-index:3;display:flex;background:var(--mark);color:light-dark(#fff,#14162e);border-radius:22px}
 #scope button{border:0;background:none;min-height:44px;padding:0 6px 0 18px;font-weight:600}#scope button+button{padding:0 16px 0 10px;font-size:20px;line-height:1}
 #tag{position:absolute;left:0;top:0;z-index:3;display:flex;align-items:center;max-width:260px;background:var(--mark);color:light-dark(#fff,#14162e);font-size:14px;font-weight:600;border-radius:18px;pointer-events:none}
@@ -64,7 +69,7 @@ main{position:relative}
 #tip{position:absolute;left:0;top:0;z-index:3;pointer-events:none;background:var(--ink);color:var(--paper);padding:9px 12px;max-width:270px;font-size:14px;line-height:1.35}
 #tip b{display:block;font-weight:600;overflow-wrap:anywhere}
 aside{position:fixed;z-index:5;right:0;top:var(--bar);bottom:0;width:392px;overflow-y:auto;overscroll-behavior:contain;background:var(--field);padding:22px 24px 40px;scrollbar-width:thin;outline-offset:-4px}
-body.open main{margin-right:392px}
+body.open main{margin-right:392px}@media(min-width:900px){body.open #steps{width:max(260px,min(424px,calc((100vw - 392px)*.4)))}}
 .shut,#timeclose{border:0;background:none;width:44px;height:44px;font-size:24px;line-height:1;border-radius:50%}.shut:hover,#timeclose:hover{background:var(--paper)}.shut{float:right;margin:-8px -12px 0 0}
 aside h3{font:500 30px/1.1 var(--num);margin:0}
 aside h4{font-size:16px;font-weight:600;margin:28px 0 10px}
@@ -106,13 +111,14 @@ td button{border:0;background:none;padding:9px 0;text-align:left;width:100%;curs
 #win i::after{content:"";position:absolute;top:0;bottom:0;width:3px;background:var(--mark)}
 #hl{left:-12px}#hr{right:-12px}#hl::after{left:11px}#hr::after{right:11px}
 .narrow #hl{left:-23px}.narrow #hr{right:-23px}.narrow #hl::after{left:20px}.narrow #hr::after{right:20px}
-@media(max-width:1180px){header{gap:14px}#find{width:170px;margin-left:4px}nav button,#tools>button{padding:0 10px}}
-@media(max-width:1020px){h1{display:none}}
+@media(max-width:1420px){header{gap:14px}nav{gap:0}#find{width:170px;margin-left:4px}nav button,#tools>button{padding:0 10px}}
+@media(max-width:1300px){h1{display:none}}
+@media(max-width:1060px){header{gap:10px;padding:0 16px}#find{width:112px}nav button,#tools>button{padding:0 7px}}
 @media(min-width:900px) and (max-height:620px){.step h2{font-size:28px}.sub{font-size:16px;margin-top:10px}.note{margin-top:8px}}
 @media(max-width:899px){
  body{--bar:49px;--fig:min(52svh,520px)}h1{display:block}
  header{height:auto;flex-wrap:wrap;gap:0 12px;padding:8px 16px 0;top:-98px}
- #tools{order:2;width:100%;margin:0 0 0 -10px;gap:0}#find{flex:1;width:auto}nav{order:3;width:100%;justify-content:space-between;height:49px;align-items:center}h1{width:100%;line-height:44px}
+ #tools{order:2;width:100%;margin:0 0 0 -10px;gap:0}#find{flex:1;width:auto}nav{order:3;width:100%;justify-content:space-between;height:49px;align-items:center;overflow-x:auto;scrollbar-width:none}nav button{flex:none}h1{width:100%;line-height:44px}#about{position:absolute;right:8px;top:8px}
  #hits{right:0}#find input,#dates input{font-size:16px}
  #stage{height:var(--fig);z-index:3;background:var(--paper);border-bottom:1px solid var(--rule)}
  #labels{font-size:12px}#labels .row{font-size:12px}

@@ -87,9 +87,37 @@
     }) };
   }
 
+  // A disc of equal dots, each worth `unit`: parts[0] is the core, parts[1] everything around it.
+  function sun([a, b], dots, box, out, most = 42000) {
+    const R = Math.min(box.x1 - box.x0, box.y1 - box.y0) / 2, X = (box.x0 + box.x1) / 2, Y = (box.y0 + box.y1) / 2;
+    const unit = niceUnit((a + b) / Math.min(dots.length * .96, most, R * R / 2.6)), na = Math.round(a / unit), n = na + Math.round(b / unit), ids = dots.slice(0, n);
+    disc(ids, () => 1, R / Math.sqrt(n * LOOSE / Math.PI), X, Y, out);
+    return { unit, core: ids.slice(0, na), rest: ids.slice(na), X, Y, R };
+  }
+
+  // Points at even distances along lines.
+  function along(lines, step) {
+    const l = [];
+    for (const line of lines) { let left = 0;
+      for (let k = 1; k < line.length; k++) { const [x, y] = line[k - 1], dx = line[k][0] - x, dy = line[k][1] - y, d = Math.hypot(dx, dy); if (!d) continue;
+        for (; left <= d + 1e-9; left += step) l.push([x + dx * left / d, y + dy * left / d]); left -= d } }
+    return l;
+  }
+
+  // Small drawings: a page of a paper, the hexagon of an R package, a browser window. Centred on X, Y, as high as `s`.
+  function icon(kind, X, Y, s, seed = 1) {
+    const h = s / 2, r = k => (Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453 % 1 + 1) % 1, P = (...l) => l.map(([x, y]) => [X + x * h, Y + y * h]);
+    if (kind == 'paper') { const w = .74, f = .3, l = [P([-w, -1], [w - f, -1], [w, -1 + f], [w, 1], [-w, 1], [-w, -1]), P([w - f, -1], [w - f, -1 + f], [w, -1 + f]), P([-w + .2, -.66], [.1, -.66]), P([-w + .2, -.52], [-.1, -.52])];
+      for (let y = -.24, k = 0; y < .86; y += .15, k++) l.push(P([-w + .2, y], [w - .2 - (k % 4 == 3 ? .3 + r(k) * .4 : r(k) * .06), y])); return l }
+    if (kind == 'hex') { const ring = q => P(...Array.from({ length: 7 }, (_, k) => [Math.sin(k * Math.PI / 3) * q, -Math.cos(k * Math.PI / 3) * q])); return [ring(1), ring(.95), ring(.86)] }
+    const l = [P([-1, -.72], [1, -.72], [1, .72], [-1, .72], [-1, -.72]), P([-1, -.48], [1, -.48]), P([-.9, -.6], [-.88, -.6]), P([-.8, -.6], [-.78, -.6]), P([-.7, -.6], [-.68, -.6])];
+    for (let k = 0; k < 9; k++) { const x = -.78 + k * .19, t = .5 - (.12 + r(k) * .72); for (const q of [0, .04, .08]) l.push(P([x + q, .56], [x + q, t])) }
+    return l;
+  }
+
   // Scrolling from one step to the next: the scene rests around each step and flies in between.
   const hold = f => Math.min(1, Math.max(0, (f - .22) / .58));
 
-  const api = { hold, put, disc, bubbles, columns, stack, niceUnit, radius };
+  const api = { hold, put, disc, bubbles, columns, stack, niceUnit, radius, sun, along, icon };
   if (typeof module == 'object' && module.exports) module.exports = api; else root.Shapes = api;
 })(globalThis);

@@ -16,6 +16,10 @@
 #   q/<block>.json.gz        what Facebook says about each advertiser's page: followers, age, kind
 #   m.json.gz                spend per country in the 30 days up to each month's end, since 2022
 #   d/<year>.json.gz         spend per country and day, for the timeline
+#   l/<block>.json.gz        what each advertiser has spent since Meta's archive began
+#   l.json.gz                the same added up per country and for the world, with the biggest spenders
+#   a.json.gz                sample ads per country: button, format and app, as counts
+#   repos.json.gz            public GitHub repositories of the author, per year
 #   meta.json                what exists
 #   health.json.gz            which files each scraper has archived, and its last runs
 #
@@ -296,6 +300,123 @@ add_page_info <- function(state, dir, countries, tmp) {
   TRUE
 }
 
+# Lifelong reports: one row per advertiser and country, everything it has spent since the archive began.
+# Each country's amounts are turned into dollars at the rate of one day, because the reports don't say when
+# the money was spent. Where prices rose fast (Argentina, Turkey) older spending comes out too low.
+read_lifelong <- function(files, date) {
+  rate <- rates_on(date)
+  rate[["vef"]] <- NA
+  rbindlist(Map(function(cc, file) {
+    d <- read_report(cc, file)
+    if (is.null(d)) return(NULL)
+    d <- d[pid != "0"]
+    d[, usd := amount / rate[tolower(cur)]]
+    setorder(d, pid, -amount)
+    d[, .(name = name[1], usd = sum(usd), small = all(small), end = end[1]), by = .(cc, pid)]
+  }, names(files), files))
+}
+
+# Dollars per advertiser number; -1 unknown, 0 "100 or less". Three digits, so that files rarely change.
+pack_life <- function(ids, life) {
+  x <- life[ids, on = .(cc, pid)]
+  fifelse(is.na(x$usd), -1, signif(round(x$usd), 3))
+}
+
+STEPS <- c(1e3, 1e4, 1e5, 1e6)   # bins: "100 or less", then up to each of these, then more
+life_part <- function(d, tops) {
+  bin <- fifelse(d$usd > 0, findInterval(d$usd, STEPS) + 2L, 1L)
+  bin[is.na(d$usd)] <- NA
+  paid <- sort(d$usd[d$usd > 0 & !is.na(d$usd)], decreasing = TRUE)
+  first <- d[usd > 0][order(-usd)][seq_len(min(.N, tops))]
+  list(u = round(sum(paid)), n = nrow(d), one = round(sum(head(paid, max(1, round(sum(!is.na(d$usd)) / 100))))),
+       bins = list(n = I(tabulate(bin, 6L)), u = I(round(vapply(1:6, function(b) sum(d$usd[bin %in% b]), 0)))),
+       top = list(name = I(first$name), u = I(round(first$usd)), pid = first$pid))
+}
+life_summary <- function(life, ids) {
+  mine <- ids[pid %in% life$pid]
+  numbers <- function(p) lapply(p, function(k) I(mine[pid == k]$id))
+  countries <- sapply(split(life, by = "cc"), function(d) {
+    x <- life_part(d, 10L)
+    x$end <- d$end[1]
+    x$top$id <- I(fcoalesce(mine[cc == d$cc[1]][match(x$top$pid, pid)]$id, -1L))
+    x$top$pid <- NULL
+    x
+  }, simplify = FALSE)
+  life <- life[order(pid, -usd)]
+  world <- life_part(life[, .(name = name[1], usd = if (all(is.na(usd))) NA_real_ else sum(usd, na.rm = TRUE)), by = pid], 12L)
+  world$top$ids <- numbers(world$top$pid)
+  world$top$pid <- NULL
+  list(world = world, countries = countries)
+}
+
+add_lifelong <- function(state, dir, coverage, tmp) {
+  old <- state$life
+  if (length(old) && as.Date(old$date) > Sys.Date() - 7 && nrow(state$ids) < old$pages * 1.05) return(FALSE)
+  x <- coverage[coverage$dataset == "reports" & coverage$window == "lifelong" & !is.na(coverage$latest_data_date), ]
+  if (nrow(x) < 100) return(FALSE)
+  if (budget$left < nrow(x)) stop_run("reached the file limit for one run")
+  files <- unlist(lapply(split(x, x$latest_data_date), function(d)
+    as.list(download_assets("reports", d$country, "lifelong", d$latest_data_date[1], tmp))), recursive = FALSE)
+  files <- setNames(unlist(files), sub(".*[.]", "", names(files)))
+  if (length(files) < nrow(x) * .97) { message("Lifelong reports: only ", length(files), " of ", nrow(x), " files downloaded"); return(FALSE) }
+  day <- max(x$latest_data_date)
+  life <- read_lifelong(files, as.Date(day) - 1)
+  unlink(tmp, recursive = TRUE)
+  ids <- state$ids[order(id)]
+  l <- pack_life(ids, life)
+  for (b in unique(ids$id %/% BLOCK)) write_gz(I(l[(b * BLOCK + 1L):min(nrow(ids), (b + 1L) * BLOCK)]), file.path(dir, "l", paste0(b, ".json.gz")))
+  z <- life_summary(life, ids)
+  z$end <- as.character(as.Date(day) - 1)
+  write_gz(z, file.path(dir, "l.json.gz"))
+  state$life <- list(date = as.character(Sys.Date()), pages = nrow(ids), end = z$end)
+  message(sprintf("Lifelong spending to %s: %d countries, %d advertisers, $%s", z$end, length(z$countries), z$world$n, format(z$world$u, big.mark = ",")))
+  TRUE
+}
+
+# Sample ads: one per page, nearly all from 2020 to 2022, for the countries where a large sample was drawn.
+# Only counts are kept. The files also hold phone numbers and addresses, which are never read.
+AD_COUNTRIES <- c("US", "BR", "MX", "CO", "RO", "CL")
+BUTTONS <- list(1, "LEARN_MORE", "VIEW_INSTAGRAM_PROFILE", c("MESSAGE_PAGE", "INSTAGRAM_MESSAGE"), "WHATSAPP_MESSAGE", "LIKE_PAGE",
+                c("SHOP_NOW", "BUY_NOW", "ORDER_NOW", "GET_OFFER", "GET_OFFER_VIEW", "BUY_TICKETS"), c("SIGN_UP", "SUBSCRIBE", "APPLY_NOW"), c("DONATE_NOW", "DONATE"))
+FORMATS <- list(c("image", "multi_images"), c("video", "multi_videos"), "carousel", "dco", "text")
+one_of <- function(x, groups, none) { k <- rep(length(groups) + 1L, length(x)); for (i in seq_along(groups)) k[x %in% groups[[i]]] <- i; k[x %in% none] <- 1L; k }
+read_ads <- function(file) {
+  x <- as.data.table(arrow::read_parquet(file, col_select = tidyselect::any_of(c("page_id", "tstamp", "startDate", "snapshot_cta_type", "snapshot_display_format", "publisherPlatform"))))
+  x[, at := suppressWarnings(as.numeric(startDate))]
+  x <- unique(x[!is.na(at)][order(-tstamp)], by = "page_id")
+  fb <- grepl("facebook", x$publisherPlatform); ig <- grepl("instagram", x$publisherPlatform)
+  year <- table(format(as.POSIXct(x$at, origin = "1970-01-01", tz = "UTC"), "%Y"))
+  list(n = nrow(x), button = I(tabulate(one_of(x$snapshot_cta_type, BUTTONS, c("null", "NO_BUTTON", NA)), 10L)),
+       format = I(tabulate(one_of(x$snapshot_display_format, FORMATS, character()), 6L)),
+       app = I(c(sum(fb & ig), sum(fb & !ig), sum(ig & !fb))), years = as.list(setNames(as.integer(year), names(year))))
+}
+add_ads <- function(state, dir, tmp) {
+  if (length(state$ads) && as.Date(state$ads$date) > Sys.Date() - 30) return(FALSE)
+  if (budget$left < length(AD_COUNTRIES)) stop_run("reached the file limit for one run")
+  dir.create(tmp, recursive = TRUE, showWarnings = FALSE)
+  out <- file.path(tmp, paste0(AD_COUNTRIES, ".parquet"))
+  fetch(sprintf("%smeta_ad_targeting/releases/download/AdditionalPageInfo/%s-additional-page_info.parquet", HUB, AD_COUNTRIES), out)
+  if (!all(file.exists(out))) { message("Sample ads: some files did not arrive"); return(FALSE) }
+  a <- setNames(lapply(out, read_ads), AD_COUNTRIES)
+  unlink(tmp, recursive = TRUE)
+  write_gz(a, file.path(dir, "a.json.gz"))
+  state$ads <- list(date = as.character(Sys.Date()), n = sum(vapply(a, function(x) x$n, 0L)))
+  message(sprintf("Sample ads of %d pages in %d countries", state$ads$n, length(a)))
+  TRUE
+}
+
+# How many public repositories the author started each year. Forks don't count.
+add_repos <- function(dir, user = "favstats") {
+  file <- file.path(dir, "repos.json.gz")
+  if (file.exists(file) && as.Date(read_gz(file)$date) > Sys.Date() - 7) return(FALSE)
+  y <- tryCatch(suppressWarnings(system2("gh", c("api", "--paginate", shQuote(sprintf("users/%s/repos?per_page=100&type=owner", user)), "-q",
+    shQuote(".[] | select(.fork | not) | .created_at[0:4]")), stdout = TRUE, stderr = FALSE)), error = function(e) character())
+  if (length(attr(y, "status")) || !length(y) || !all(grepl("^20\\d\\d$", y))) { message("No list of repositories this time"); return(FALSE) }
+  n <- table(y)
+  write_gz(list(date = as.character(Sys.Date()), years = as.list(setNames(as.integer(n), names(n)))), file)
+  TRUE
+}
+
 month_ends <- function(first, latest) {
   d <- seq(as.Date(format(as.Date(first), "%Y-%m-01")), as.Date(latest), by = "month")
   ends <- as.character(seq(d[1], by = "month", length.out = length(d) + 1L)[-1] - 1L)
@@ -360,7 +481,7 @@ load_state <- function(dir) {
   s$done <- as.data.table(meta$reports)
   if (length(meta$targeting)) s$snaps <- as.data.table(meta$targeting)
   for (x in list(s$done, s$snaps)) if (!"v" %in% names(x)) x[, v := 1L]
-  s$info <- meta$info
+  s$info <- meta$info; s$life <- meta$life; s$ads <- meta$ads
   blocks <- seq_len(ceiling(meta$pages / BLOCK)) - 1L
   s$ids <- rbindlist(lapply(blocks, function(b) {
     p <- read_gz(file.path(dir, "p", paste0(b, ".json.gz")))
@@ -389,7 +510,7 @@ save_state <- function(s, dir) {
   }
   s$dirty <- s$years <- integer()
   write(toJSON(list(built = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), pages = nrow(s$ids), block = BLOCK,
-                    reports = s$done[order(days, end)], targeting = s$snaps[order(asset)], info = s$info), auto_unbox = TRUE),
+                    reports = s$done[order(days, end)], targeting = s$snaps[order(asset)], info = s$info, life = s$life, ads = s$ads), auto_unbox = TRUE),
         file.path(dir, "meta.json"))
 }
 
@@ -477,6 +598,11 @@ drop_old_latest <- function(state, dir) {
   state$snaps <- state$snaps[!asset %in% old]
 }
 
+shelves <- function(coverage) {
+  n <- tapply(coverage$dated_asset_count, paste(coverage$dataset, coverage$window), sum, na.rm = TRUE)
+  as.list(setNames(as.integer(n), names(n)))
+}
+
 write_health <- function(cov, dir) {
   x <- cov$coverage[cov$coverage$dataset == "targeting", ]
   n <- tapply(cov$coverage$dated_asset_count, cov$coverage$dataset, sum)
@@ -486,7 +612,7 @@ write_health <- function(cov, dir) {
     r <- cov$workflows$recent_runs[[i]]
     list(label = cov$workflows$label[i], runs = if (length(r)) list(at = I(r$created_at), end = I(fcoalesce(r$conclusion, r$status))))
   })
-  write_gz(list(checked = cov$generated_at, archive = list(targeting = n[["targeting"]], reports = n[["reports"]]), files = files, runs = runs),
+  write_gz(list(checked = cov$generated_at, archive = list(targeting = n[["targeting"]], reports = n[["reports"]], shelves = shelves(cov$coverage)), files = files, runs = runs),
            file.path(dir, "health.json.gz"))
 }
 
@@ -514,6 +640,10 @@ if (sys.nframe() == 0L) {
         extras <- TRUE
         save_state(state, dir)
         add_page_info(state, dir, unique(cov$coverage$country), file.path(tmp, "q"))
+        add_lifelong(state, dir, cov$coverage, file.path(tmp, "l"))
+        add_ads(state, dir, file.path(tmp, "a"))
+        add_repos(dir)
+        save_state(state, dir)
         add_months(state, dir, cov$coverage, latest, file.path(tmp, "m"))
       }
       if (new && added %% 25 == 0) save_state(state, dir)   # a crash keeps most of the work

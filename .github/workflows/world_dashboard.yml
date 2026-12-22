@@ -63,7 +63,7 @@ jobs:
 
       - name: Publish
         run: |
-          cp dashboard/*.html dashboard/*.css dashboard/*.js dashboard/*.json "$RUNNER_TEMP/site/world/"
+          cp dashboard/*.html dashboard/*.css dashboard/*.js dashboard/*.json dashboard/*.jpg "$RUNNER_TEMP/site/world/"
           cd "$RUNNER_TEMP/site"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
