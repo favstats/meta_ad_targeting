@@ -376,7 +376,8 @@ try({
   
   scraper <- function(internal, time = tf) {
     
-    if((which(scrape_dat$page_id == internal$page_id) %% round(nrow(scrape_dat)/4, -1)) == 0){
+    # round() gives 0 for 20 pages or fewer, and dividing by 0 would fail every page
+    if((which(scrape_dat$page_id == internal$page_id) %% max(1, round(nrow(scrape_dat)/4, -1))) == 0){
       
       print(paste0(internal$page_name,": ", round(which(scrape_dat$page_id == internal$page_id)/nrow(scrape_dat)*100, 2)))
       
