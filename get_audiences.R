@@ -559,6 +559,7 @@ try({
   if (!(identical(latest_elex, election_dat))) {
     print("################ UPLOAD FILE ################")
 
+    upload_pending <- TRUE
     rsd <- ensure_and_upload_release_asset(
       file_path = paste0(the_date, ".parquet"),
       repo = "favstats/meta_ad_targeting",
@@ -570,6 +571,7 @@ try({
       overwrite = TRUE
     )
     the_status_code <- httr::status_code(rsd)
+    upload_pending <- FALSE
 
     print(paste0("################ UPLOADED FILE ################: ", the_cntry))
   } else {
@@ -728,3 +730,9 @@ try({
 
 
 print("################ VERY END ################")
+
+# The try() above hides errors. A failed upload can leave the archive without this
+# file, so it has to turn the job red.
+if (exists("upload_pending") && upload_pending) {
+  stop("The data file was not uploaded; see the error above.")
+}
