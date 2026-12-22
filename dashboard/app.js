@@ -93,9 +93,15 @@ const rot=()=>{const l=view.lon*Math.PI/180,p=view.lat*Math.PI/180,sl=Math.sin(l
 /* ---------- Layouts ---------- */
 let foot=50,axis=[],groups=[],rowsF=[],grid=null;
 const small=()=>W<620;
+let texts=[];
 function layout(){
-  const b=stage.getBoundingClientRect();W=b.width;H=b.height;dpr=Math.min(devicePixelRatio||1,2);const cw=Math.round(W*dpr),ch=Math.round(H*dpr);if(canvas.width!=cw||canvas.height!=ch){canvas.width=cw;canvas.height=ch}
-  foot=Math.max(46,b.bottom-$('#note').getBoundingClientRect().top+10);const wide=W>760;R=Math.min(W*(wide?.335:.42),H*(wide?.41:.34));cx=wide?W-R*1.1-Math.max(10,(W-R*2.2-330)*.4):W/2;cy=wide?H*.52:Math.min(H-foot-R*1.09,H-R*1.1-62);
+  const b=stage.getBoundingClientRect(),moved=b.width!=W||b.height!=H;W=b.width;H=b.height;dpr=Math.min(devicePixelRatio||1,2);const cw=Math.round(W*dpr),ch=Math.round(H*dpr);if(canvas.width!=cw||canvas.height!=ch){canvas.width=cw;canvas.height=ch}
+  foot=Math.max(46,b.bottom-$('#note').getBoundingClientRect().top+10);const wide=W>760;
+  if(!lens||moved){R=Math.min(W*(wide?.335:.42),H*(wide?.41:.34));cx=wide?W-R*1.1-Math.max(10,(W-R*2.2-330)*.4):W/2;cy=wide?H*.52:Math.min(H-foot-R*1.09,H-R*1.1-62);
+    // The ring around the globe reaches 1.09 R. Other views have their own text, so the globe waits for its own.
+    const range=document.createRange(),near=(r,m)=>[r.left-b.left-m,r.top-b.top-m,r.right-b.left+m,r.bottom-b.top+m];
+    texts=['#head','#sub','#note'].flatMap(s=>{range.selectNodeContents($(s));return[...range.getClientRects()].map(r=>near(r,10))});
+    const zoom=$('#zoom').getBoundingClientRect(),c=Place.clearCircle(W,H,zoom.width?[...texts,near(zoom,4)]:texts,{x:cx,y:cy,r:R*1.09});cx=c.x;cy=c.y;R=c.r/1.09}
   if(!D||!gl)return;const L=$('#lead').getBoundingClientRect(),top=Math.max(150,L.bottom-b.top+26);
   layRank(top);layGroups(top);layFiles(top);if(ready){annotate();draw()}dirty=true;
 }
@@ -158,8 +164,8 @@ function annotate(){
 }
 const say=(h,s,n)=>{$('#head').textContent=h;$('#sub').textContent=s;$('#note').textContent=n};
 function placeLabels(M){
-  const done=[];for(const e of labels.children){const i=+e.dataset.i,c=D.countries[i],v=unit(c.lon,c.lat),x=cx+(M[0]*v[0]+M[1]*v[1]+M[2]*v[2])*R*view.z,y=cy-(M[3]*v[0]+M[4]*v[1]+M[5]*v[2])*R*view.z,z=M[6]*v[0]+M[7]*v[1]+M[8]*v[2],w=e._w??=e.offsetWidth;
-    const on=i==sel,b=[x-w/2-4,y-10,x+w/2+4,y+10],ok=z>.3&&(on||done.length<9*view.z&&!done.some(q=>b[0]<q[2]&&b[2]>q[0]&&b[1]<q[3]&&b[3]>q[1]))&&x>0&&x<W&&y>0&&y<H;
+  const done=[],full=stage.classList.contains('near')?[]:texts,hits=(b,l)=>l.some(q=>b[0]<q[2]&&b[2]>q[0]&&b[1]<q[3]&&b[3]>q[1]);for(const e of labels.children){const i=+e.dataset.i,c=D.countries[i],v=unit(c.lon,c.lat),x=cx+(M[0]*v[0]+M[1]*v[1]+M[2]*v[2])*R*view.z,y=cy-(M[3]*v[0]+M[4]*v[1]+M[5]*v[2])*R*view.z,z=M[6]*v[0]+M[7]*v[1]+M[8]*v[2],w=e._w??=e.offsetWidth;
+    const on=i==sel,b=[x-w/2-4,y-10,x+w/2+4,y+10],ok=z>.3&&(on||done.length<9*view.z&&!hits(b,done)&&!hits(b,full))&&x>0&&x<W&&y>0&&y<H;
     if(ok)done.push(b);e.style.opacity=ok?1:0;e.classList.toggle('on',on);e.style.transform=`translate(${x-w/2}px,${y-9}px)`}
 }
 

@@ -62,7 +62,7 @@ aside p{margin:8px 0 0}
 .agex{display:flex;justify-content:space-between;font-size:13px;color:var(--soft);margin-top:4px}
 .strip{display:flex;height:16px;margin:4px 0 12px}.strip i{flex:1;margin-right:1px;background:var(--ink)}.strip i.o{background:var(--rule)}
 table{width:100%;border-collapse:collapse;font-size:15px}
-th{font-weight:500;color:var(--soft);font-size:14px;text-align:right;padding:4px 0}th:first-child,td:first-child{text-align:left}
+th{font-weight:500;color:var(--soft);font-size:14px;text-align:right;padding:4px 0;white-space:nowrap}th+th{padding-left:14px}th:first-child,td:first-child{text-align:left}
 td{border-top:1px solid var(--rule);padding:0;text-align:right}
 td button{border:0;background:none;padding:9px 0;text-align:left;width:100%;cursor:pointer}td button:hover{text-decoration:underline;text-underline-offset:3px}
 .find{margin:0;padding:0;list-style:none}.find li{border-top:1px solid var(--rule);padding:14px 0}.find li:first-child{border:0;padding-top:4px}
@@ -87,6 +87,7 @@ td button{border:0;background:none;padding:9px 0;text-align:left;width:100%;curs
 #win i::after{content:"";position:absolute;top:0;bottom:0;width:3px;background:var(--mark)}
 #hl{left:-12px}#hr{right:-12px}#hl::after{left:11px}#hr::after{right:11px}
 .narrow #hl{left:-23px}.narrow #hr{right:-23px}.narrow #hl::after{left:20px}.narrow #hr::after{right:20px}
+@media(min-width:900px) and (max-width:1279px){#stage:not(.flat) #lead{max-width:clamp(220px,38%,350px)}#stage:not(.flat) #note{max-width:min(52ch,42%)}}
 @media(max-width:1100px){main{grid-template-columns:minmax(0,1fr) 330px}header{gap:16px}#find{width:210px}}
 @media(max-width:899px){html,body{height:auto}header{flex-wrap:wrap;padding:12px 16px;gap:6px 14px}nav{order:3;width:100%;gap:0;justify-content:space-between}nav button{padding:0 11px}
  #find{width:auto;flex:1;max-width:320px}main{display:block}#stage{height:max(560px,min(82vh,760px))}#lead{left:16px;top:16px}#note{left:16px}aside{overflow:visible;padding:24px 16px 48px}}
