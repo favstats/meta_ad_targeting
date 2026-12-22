@@ -1,13 +1,13 @@
 {
-const {addDays,between,cover,combine,snapshots}=Period,{usd,num,pc,dm,dmy,dmy2}=Fmt,{Stories,METHOD,EU,EU_STOP,WN,WIN}=Scenes;
+const {addDays,between,cover,combine,snapshots}=Period,{usd,num,pc,dm,dmy,dmy2}=Fmt,{Stories,METHOD,EU,EU_STOP,WN,WIN,Author}=Scenes;
 const $=s=>document.querySelector(s),root=document.documentElement;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const calm=matchMedia('(prefers-reduced-motion:reduce)'),wide=matchMedia('(min-width:900px)');
-const NAMES=Object.keys(Stories),TITLE={spend:'Spend',advertisers:'Advertisers',targeting:'Targeting',pipeline:'Pipeline'};
+const NAMES=Object.keys(Stories),TITLE={spend:'Spend',advertisers:'Advertisers',targeting:'Targeting',pipeline:'Pipeline',alltime:'All time',author:'Author'};
 const KIND1=['Politician','Party or political group','Charity or cause','Government','News and media','Creator or public figure','Company or other page'];
 const canvas=$('#gl'),stage=$('#stage'),labels=$('#labels'),tip=$('#tip'),side=$('#side'),steps=$('#steps'),tag=$('#tag');
 const gl=canvas.getContext('webgl2',{antialias:true,alpha:true,premultipliedAlpha:true});
-let D,Pt,N=0,NP=0,META,HEALTH,PLACES,PEOPLE,MONTHS=null,per=null,W=0,H=0,dpr=1,R=300,cx=0,cy=0,uv,size,seed,shuffle,order,at=new Map();
+let D,Pt,N=0,NP=0,META,HEALTH,PLACES,PEOPLE,MONTHS=null,LIFE=null,ADS=null,REPOS=null,per=null,W=0,H=0,dpr=1,R=300,cx=0,cy=0,uv,size,seed,shuffle,order,at=new Map();
 let story=0,scenes=[],cache=new Map(),tops=[],p=0,goal=0,flight=null,active=-1,sel=-1,selAmt=0,pin=-1,info=false,aimed=false,cloud=[],zips=[],ready=false,dirty=true,box=null,now=0;
 const view={lon:-60,lat:22,z:1,vx:0,vy:0,to:null,tz:1,idle:true},still=()=>calm.matches||!gl;
 
@@ -23,7 +23,7 @@ layout(location=2) in vec2 hA;                // colour, country
 layout(location=3) in vec4 aB;                // the same in the scene it goes to
 layout(location=4) in vec2 hB;
 layout(location=5) in float aSeed;
-uniform mat3 uM; uniform vec2 uC,uRes,uG,uD; uniform float uR,uZ,uT,uDpr,uSel,uSelAmt,uPin,uTime; uniform vec3 uPal[6];
+uniform mat3 uM; uniform vec2 uC,uRes,uG,uD; uniform float uR,uZ,uT,uDpr,uSel,uSelAmt,uPin,uTime; uniform vec3 uPal[6],uHand; uniform vec2 uPlay;
 out vec4 vCol; out float vPx;
 vec4 place(vec4 q,float globe){
   if(globe<.5)return q;
@@ -38,6 +38,8 @@ void main(){
   float s=mix(a.z,b.z,t),al=mix(a.w*keep(hA.y),b.w*keep(hB.y),t);
   // while nothing else happens the dots float a little, the small ones most
   q+=vec2(sin(uTime*.7+aSeed*57.),cos(uTime*.6+aSeed*91.))*mix(uD.x,uD.y,t)*1.5/(1.+s*.12);
+  // in some scenes the dots make way for the pointer
+  vec2 m=q-uHand.xy;float l=length(m);q+=m/max(l,1.)*uHand.z*mix(uPlay.x,uPlay.y,t)*(26.+44.*aSeed)*exp(-l*l/6400.);
   vec3 c=mix(uPal[int(hA.x+.5)],uPal[int(hB.x+.5)],t);
   if(float(gl_VertexID)==uPin&&al>.01){c=uPal[5];al=1.;s=max(s,10.);}
   if(al<.004){gl_Position=vec4(3.,3.,0.,1.);gl_PointSize=1.;return;}
@@ -77,15 +79,24 @@ const rot=()=>{const l=view.lon*Math.PI/180,p=view.lat*Math.PI/180,sl=Math.sin(l
 const small=()=>!wide.matches,ruler=document.createElement('canvas').getContext('2d');
 const X={weight:u=>Math.sqrt(Math.max(0,u)/(5e4*per.n)),   // dot size shows spend per day, so periods of any length compare
   tw:(t,bold)=>{ruler.font=`${bold?600:400} ${small()?12:13}px "Schibsted Grotesk",system-ui,sans-serif`;return ruler.measureText(t).width},
-  nm:i=>{const n=nameOf(Pt.id[i]);if(n===undefined)wantName(Pt.id[i]);return n===undefined?'…':n.replace(/\s+/g,' ').trim()||'an unnamed page'},listDays:l=>listDays(l)};
+  nm:i=>{const n=nameOf(Pt.id[i]);if(n===undefined)wantName(Pt.id[i]);return n===undefined?'…':n.replace(/\s+/g,' ').trim()||'an unnamed page'},listDays:l=>listDays(l),glyphs:(...a)=>glyphs(...a)};
 function facts(){const all=X.N==N?X.all:X.all=Array.from({length:N},(_,i)=>i);
-  Object.assign(X,{Pt,N,D,per,sel,size,seed,shuffle,at,info,aimed,cloud,zips,box,small:small(),world:sel<0,people:PEOPLE,months:MONTHS,health:HEALTH,inn:sel>=0?' in '+Scenes.nameIn(D.countries[sel]):'',who:sel>=0?all.filter(i=>Pt.c[i]==sel):all});X.ents=Scenes.people(X)}
+  Object.assign(X,{Pt,N,D,per,sel,size,seed,shuffle,at,info,aimed,cloud,zips,box,small:small(),world:sel<0,people:PEOPLE,months:MONTHS,health:HEALTH,life:LIFE,ads:ADS,repos:REPOS,meta:META,inn:sel>=0?' in '+Scenes.nameIn(D.countries[sel]):'',who:sel>=0?all.filter(i=>Pt.c[i]==sel):all});X.ents=Scenes.people(X)}
 function scene(k){
   k=Math.max(0,Math.min(scenes.length-1,k));let s=cache.get(k);if(s)return s;
   const f=scenes[k],out=new Float32Array(NP*4),hue=new Float32Array(NP*2);for(let i=0;i<NP;i++)hue[i*2+1]=i<N?Pt.c[i]:-9;
-  X.scene=f;const L=f.lay(X,out,hue),unit0=f._u;f._u=f.unit;s={out,hue,labels:L,globe:!!f.globe,drift:f.globe?.25:f.drift??1,cells:f.cells};
+  X.scene=f;const L=f.lay(X,out,hue),unit0=f._u;f._u=f.unit;s={out,hue,labels:L,globe:!!f.globe,drift:f.globe?.25:f.drift??1,play:f.play,cells:f.cells};
   if(gl){s.b=upload(gl.createBuffer(),out);s.h=upload(gl.createBuffer(),hue)}
   cache.set(k,s);if(f.unit&&f.unit!=unit0)write(k);return s;
+}
+// Where the letters of some words are, in the display face: points on an even grid, centred, plus the size of a dot.
+function glyphs(words,w,h,most){
+  const c=document.createElement('canvas'),g=c.getContext('2d',{willReadFrequently:true}),face='600 100px "Bodoni Moda",Didot,serif';g.font=face;
+  const wide1=Math.max(...words.map(t=>g.measureText(t).width)),px=Math.min(w/wide1,h/(words.length*.95+.15)/100)*100,W1=c.width=Math.ceil(w),H1=c.height=Math.ceil(px*(words.length*.95+.3));
+  g.font=face.replace('100px',px+'px');g.textAlign='center';g.textBaseline='middle';g.lineWidth=Math.max(1,px*.012);words.forEach((t,k)=>{const y=px*(.62+k*.95);g.fillText(t,W1/2,y);g.strokeText(t,W1/2,y)});
+  const a=g.getImageData(0,0,W1,H1).data;let ink=0;for(let i=3;i<a.length;i+=4)if(a[i]>110)ink++;
+  const d=Math.max(small()?1.9:2.5,Math.sqrt(ink/most*1.22)),at=[];for(let y=d/2,r=0;y<H1;y+=d*.87,r++)for(let x=r%2?d:d/2;x<W1;x+=d)if(a[(Math.floor(y)*W1+Math.floor(x))*4+3]>110&&at.length<most)at.push([x-W1/2,y-H1/2]);
+  return{at,d};
 }
 const drop=s=>{if(gl&&s?.b){gl.deleteBuffer(s.b);gl.deleteBuffer(s.h)}};
 const forget=()=>{for(const s of cache.values())drop(s);cache=new Map()};
@@ -125,9 +136,12 @@ function follow(){if(!tops.length)return;const y=scrollY+tops.line+1;let k=0;whi
   root.style.setProperty('--done',tops.length>1?pos/(tops.length-1):0);dirty=true}
 const textOf=k=>{X.scene=scenes[k];return scenes[k].text(X)};
 function write(k){const e=steps.children[k];if(!e)return;const t=textOf(k);const set=(q,v)=>{const n=e.querySelector(q);if(n.textContent!=v)n.textContent=v;n.hidden=!v};set('h2',t.h);set('.sub',t.s);set('.note',t.n)}
+const out_=(u,t,c='')=>`<a ${c?`class="${c}" `:''}href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
+const who=n=>`<ul class="who">${Author.links.slice(0,n).map(([t,h,u],k)=>`<li>${out_(u,`<b>${esc(t)}</b> <span>${esc(h)}</span>`,k?'':'first')}</li>`).join('')}</ul>`;
+const refs=l=>`<ul class="refs">${l.map(([t,h,u])=>`<li>${out_(u,esc(t))} <span>${esc(h)}</span></li>`).join('')}</ul>`;
 function chapters(keep){   // the text of one story, in the order the dots tell it
-  const id=keep?scenes[active]?.id:null;const all=Stories[NAMES[story]];scenes=Scenes.steps(X,NAMES[story]);X.cut=scenes.length<all.length-2;const next=NAMES[(story+1)%4];
-  steps.innerHTML=scenes.map((s,k)=>`<section class="step" data-k="${k}"><div><h2></h2><p class="sub"></p><p class="note"></p>${s.end?`<div class="act"><button data-do="countries">Pick a country</button><button data-do="dates">Change the dates</button><button data-do="next">Next story: ${TITLE[next]}</button></div>`:''}</div></section>`).join('');
+  const id=keep?scenes[active]?.id:null;const all=Stories[NAMES[story]];scenes=Scenes.steps(X,NAMES[story]);X.cut=scenes.length<all.length-2;const next=NAMES[(story+1)%NAMES.length];
+  steps.innerHTML=scenes.map((s,k)=>`<section class="step" data-k="${k}"><div><h2></h2><p class="sub"></p><p class="note"></p>${s.links?who():''}${s.refs?refs(s.refs):''}${s.end?`<div class="act">${s.links?'':'<button data-do="countries">Pick a country</button><button data-do="dates">Change the dates</button>'}<button data-do="next">Next story: ${TITLE[next]}</button></div>`:''}</div></section>`).join('');
   scenes.forEach((s,k)=>write(k));const k=id?scenes.findIndex(s=>s.id==id):0;active=-1;return Math.max(0,k);
 }
 const stepTop=k=>tops[k]-tops.line;
@@ -138,7 +152,7 @@ function show(again){   // labels and focus follow the step that is closest
 function label(s){
   if(s.globe){const l=order.filter(i=>D.countries[i].n).slice(0,34);if(sel>=0&&!l.includes(sel))l.unshift(sel);labels.innerHTML=l.map(i=>`<span class="pl" data-i="${i}">${esc(D.countries[i].name)}</span>`).join('');return}
   const c=['ink','la','cu','it','mute','mark'];
-  labels.innerHTML=s.labels.map(l=>l.line?`<i class="ln" style="left:${l.x}px;top:${l.y}px;height:${l.h}px"></i>`:l.box?`<i class="bx" style="left:${l.x-4}px;top:${l.y-3}px;width:${l.w+8}px;height:${l.h+6}px"></i>`:l.a=='row'?`<span class="row" style="left:${l.x}px;top:${l.y}px;width:${l.w}px"><b>${esc(l.t)}</b><span>${esc(l.s)}</span></span>`
+  labels.innerHTML=s.labels.map(l=>l.link?`<a class="pic" tabindex="-1" target="_blank" rel="noopener" href="${esc(l.link)}" style="left:${l.x}px;top:${l.y}px;width:${l.w}px;height:${l.h}px;padding-top:${l.top}px"><b>${esc(l.t)}</b>${l.s?`<span>${esc(l.s)}</span>`:''}</a>`:l.line?`<i class="ln" style="left:${l.x}px;top:${l.y}px;height:${l.h}px"></i>`:l.box?`<i class="bx" style="left:${l.x-4}px;top:${l.y-3}px;width:${l.w+8}px;height:${l.h+6}px"></i>`:l.a=='row'?`<span class="row" style="left:${l.x}px;top:${l.y}px;width:${l.w}px"><b>${esc(l.t)}</b><span>${esc(l.s)}</span></span>`
     :`<span class="${l.a}" style="left:${l.x}px;top:${l.y}px${l.w?`;max-width:${l.w}px`:''}">${l.t?`<b>${l.c!==undefined?`<i class="key" style="background:var(--${c[l.c]})"></i>`:''}${esc(l.t)}</b>`:''}${l.s?`<span>${esc(l.s)}</span>`:''}</span>`).join('');
 }
 const listDays=(l,max=4)=>{const runs=[];for(const d of l){const q=runs[runs.length-1];if(q&&addDays(q[1],1)==d)q[1]=d;else runs.push([d,d])}
@@ -158,6 +172,7 @@ function frame(t){
   else if(view.idle&&!st&&g&&!hover){view.lon+=dt*2.2;dirty=true}
   if(Math.abs(view.tz-view.z)>.002){view.z+=(view.tz-view.z)*(st?1:1-Math.exp(-dt*9));dirty=true}
   const want=sel>=0?1:0;if(Math.abs(selAmt-want)>.004){selAmt+=(want-selAmt)*(st?1:1-Math.exp(-dt*8));dirty=true}
+  if(Math.abs(hand.on-hand.want)>.004){hand.on+=(hand.want-hand.on)*(1-Math.exp(-dt*(hand.want?10:4)));dirty=true}
   if(flight){flight.t=Math.min(1,flight.t+real/flight.secs);dirty=true;if(flight.t>=1){p=flight.to;drop(flight.from);flight=null}}
   else if(st){const k=Math.round(goal);if(k!=p){p=k;dirty=true}}
   else if(Math.abs(goal-p)>1.7)fly(snapshot(),Math.round(goal),1.1);
@@ -171,7 +186,7 @@ function draw(){
   gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   if(lvao&&vis>.01){gl.useProgram(ink.p);const u=ink.u;gl.uniformMatrix3fv(u.uM,false,MT);gl.uniform2f(u.uC,cx,cy);gl.uniform2f(u.uRes,W,H);gl.uniform1f(u.uR,r);gl.uniform1f(u.uVis,vis*(sel>=0?1-.35*selAmt:1));gl.uniform3fv(u.uInk,pal.slice(0,3));gl.bindVertexArray(lvao);gl.drawArrays(gl.LINES,0,ln)}
   gl.useProgram(dots.p);const u=dots.u;gl.bindVertexArray(vao);point(0,3,fixed.uv);point(5,1,fixed.seed);point(1,4,q.A.b);point(2,2,q.A.h);point(3,4,q.B.b);point(4,2,q.B.h);
-  gl.uniformMatrix3fv(u.uM,false,MT);gl.uniform2f(u.uC,cx,cy);gl.uniform2f(u.uRes,W,H);gl.uniform2f(u.uG,q.A.globe?1:0,q.B.globe?1:0);const f=calm.matches?0:1;gl.uniform2f(u.uD,q.A.drift*f,q.B.drift*f);gl.uniform1f(u.uTime,now%3600);
+  gl.uniformMatrix3fv(u.uM,false,MT);gl.uniform2f(u.uC,cx,cy);gl.uniform2f(u.uRes,W,H);gl.uniform2f(u.uG,q.A.globe?1:0,q.B.globe?1:0);const f=calm.matches?0:1;gl.uniform2f(u.uD,q.A.drift*f,q.B.drift*f);gl.uniform1f(u.uTime,now%3600);gl.uniform3f(u.uHand,hand.x,hand.y,hand.on);gl.uniform2f(u.uPlay,q.A.play?1:0,q.B.play?1:0);
   gl.uniform1f(u.uR,r);gl.uniform1f(u.uZ,zoomSize());gl.uniform1f(u.uT,T);gl.uniform1f(u.uDpr,dpr);gl.uniform1f(u.uSel,sel);gl.uniform1f(u.uSelAmt,selAmt);gl.uniform1f(u.uPin,pin);gl.uniform3fv(u['uPal[0]'],pal);gl.drawArrays(gl.POINTS,0,NP);
   after(q,M);
 }
@@ -183,18 +198,19 @@ function flat(q,M){   // no WebGL: the same scenes, drawn once per step
 /* ---------- Moving between stories ---------- */
 const address=()=>{const u=new URLSearchParams(),last=per.to==META.last,n=per.n;if(!(last&&n==30)){if(last&&[7,90,365].includes(n))u.set('days',n);else{u.set('from',per.from);u.set('to',per.to)}}if(sel>=0)u.set('country',D.countries[sel].cc);const s=u.toString();history.replaceState(null,'',location.pathname+(s?'?'+s:'')+(story||location.hash?'#'+NAMES[story]:''))};
 function go(name){const k=NAMES.indexOf(name);if(k<0)return;if(!ready){story=k;return}const from=snapshot();story=k;mark();forget();facts();chapters();scrollTo({top:0,behavior:'instant'});measure();p=goal=0;view.tz=sel>=0?2:1;fly(from,0);show(true);address();panel()}
-const mark=()=>document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.lens==NAMES[story]));
-steps.addEventListener('click',e=>{const d=e.target.closest('[data-do]')?.dataset.do;if(d=='next')go(NAMES[(story+1)%4]);if(d=='countries'){if(sel>=0)choose(-1);drawer(true)}if(d=='dates')dates(true)});
+const mark=()=>document.querySelectorAll('nav button').forEach(b=>{const on=b.dataset.lens==NAMES[story],n=b.parentNode;b.setAttribute('aria-current',on);if(on&&n.scrollWidth>n.clientWidth)n.scrollLeft=b.offsetLeft-n.offsetLeft-(n.clientWidth-b.offsetWidth)/2});
+steps.addEventListener('click',e=>{const d=e.target.closest('[data-do]')?.dataset.do;if(d=='next')go(NAMES[(story+1)%NAMES.length]);if(d=='countries'){if(sel>=0)choose(-1);drawer(true)}if(d=='dates')dates(true)});
 addEventListener('scroll',follow,{passive:true});
 
 /* ---------- Pointer ---------- */
+const hand={x:-999,y:-999,on:0,want:0};   // the pointer, for scenes that react to it
 const onGlobe=()=>ready&&!flight&&scene(active).globe;
 let dragging=false,hover=false,moved=0,px=0,py=0,pt=0;
 canvas.addEventListener('pointerdown',e=>{if(!onGlobe())return;dragging=true;moved=0;px=e.clientX;py=e.clientY;pt=e.timeStamp;view.vx=view.vy=0;view.to=null;view.idle=false;canvas.setPointerCapture(e.pointerId);canvas.classList.add('drag');hideTip()});
-canvas.addEventListener('pointermove',e=>{if(dragging){const dx=e.clientX-px,dy=e.clientY-py,k=57.3/(R*view.z),dt=Math.max(.008,(e.timeStamp-pt)/1e3);moved+=Math.abs(dx)+Math.abs(dy);view.lon-=dx*k;view.lat=Math.max(-80,Math.min(80,view.lat+dy*k));view.vx=view.vx*.6-dx*k/dt*.4;view.vy=view.vy*.6+dy*k/dt*.4;px=e.clientX;py=e.clientY;pt=e.timeStamp;dirty=true}else if(e.pointerType!='touch')probeAt(e)});
+canvas.addEventListener('pointermove',e=>{const b=canvas.getBoundingClientRect();hand.x=e.clientX-b.left;hand.y=e.clientY-b.top;hand.want=scenes[active]?.play&&!calm.matches?1:0;if(hand.want)dirty=true;if(dragging){const dx=e.clientX-px,dy=e.clientY-py,k=57.3/(R*view.z),dt=Math.max(.008,(e.timeStamp-pt)/1e3);moved+=Math.abs(dx)+Math.abs(dy);view.lon-=dx*k;view.lat=Math.max(-80,Math.min(80,view.lat+dy*k));view.vx=view.vx*.6-dx*k/dt*.4;view.vy=view.vy*.6+dy*k/dt*.4;px=e.clientX;py=e.clientY;pt=e.timeStamp;dirty=true}else if(e.pointerType!='touch')probeAt(e)});
 const up=e=>{canvas.classList.remove('drag');const was=dragging;dragging=false;if(e.type=='pointercancel')return;if(was&&moved>=6)return;if(was)view.vx=view.vy=0;const q=pick(e);if(!q){if(sel>=0&&onGlobe())choose(-1);return}if(q.file)choose(q.file[3]);else if(['map','countries','person','amounts'].includes(scenes[active].id)&&Pt.c[q.i]!=sel)choose(Pt.c[q.i],false);else{follow1(q.i);showTip(q)}};
 canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
-canvas.addEventListener('pointerleave',()=>{hover=false;hideTip()});
+canvas.addEventListener('pointerleave',()=>{hover=false;hand.want=0;hideTip()});
 let raf=0;const probeAt=e=>{hover=true;if(raf)return;raf=requestAnimationFrame(()=>{raf=0;const p=pick(e);if(p)showTip(p,e);else hideTip()})};
 canvas.addEventListener('wheel',e=>{if(!onGlobe()||!e.ctrlKey)return;   // a plain wheel scrolls the story, pinching zooms
   e.preventDefault();view.idle=false;view.tz=Math.max(1,Math.min(9,view.tz*Math.exp(-e.deltaY*.0022)));dirty=true},{passive:false});
@@ -202,7 +218,7 @@ $('#zin').onclick=()=>{view.idle=false;view.tz=Math.min(9,view.tz*1.6)};$('#zout
 canvas.addEventListener('keydown',e=>{const k={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,10],ArrowDown:[0,-10]}[e.key];if(k&&onGlobe()&&(k[0]||e.shiftKey)){e.preventDefault();view.idle=false;view.to=[view.lon+k[0],Math.max(-80,Math.min(80,view.lat+k[1]))]}else if(e.key=='Escape')choose(-1)});
 function pick(e){
   if(!ready||flight||Math.abs(p-active)>.16)return null;const b=canvas.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,s=scene(active);let best=null,bd=s.cells?6:12;
-  const M=rot(),q={A:s,B:s,t:1},money=['months','overtake','eu','growth'].includes(scenes[active].id);if(money)return null;
+  const M=rot(),q={A:s,B:s,t:1},money=['months','overtake','eu','growth'].includes(scenes[active].id);if(money||scenes[active].mute)return null;
   for(let i=0;i<(s.cells?NP:N);i++){if(!s.out[i*4+3])continue;const[X0,Y0,z,a]=spot(i,q,M);if(a<.05)continue;const dx=X0-x,dy=Y0-y;if(dx>90||dx<-90||dy>90||dy<-90)continue;if(sel>=0&&s.hue[i*2+1]!=sel&&!s.globe)continue;
     const d=Math.max(0,Math.hypot(dx,dy)-z/2)+z*.01;if(d<bd){bd=d;best=s.cells?{file:s.cells[i],x:X0,y:Y0}:{i,x:X0,y:Y0}}}
   return best;
@@ -216,7 +232,7 @@ function showTip(q){
   tip.hidden=false;const w=tip.offsetWidth,h=tip.offsetHeight,x=clamp(q.x+14,8,W-w-8),y=q.y-h-12<8?q.y+(pin>=0&&pin==q.i?64:16):q.y-h-12;tip.style.transform=`translate(${x}px,${y}px)`}
 const hideTip=()=>tip.hidden=true;
 // Everything after a choice is told about that country, so the scenes are laid out again.
-function choose(i,flyTo=true){if(i==sel)return;const from=snapshot(),id=scenes[active].id;sel=i;view.idle=i<0;if(i>=0){const c=D.countries[i];if(flyTo)view.to=[c.lon,clamp(c.lat,-60,65)];view.tz=2}else view.tz=1;
+function choose(i,flyTo=true){if(i==sel)return;face='figures';faces();const from=snapshot(),id=scenes[active].id;sel=i;view.idle=i<0;if(i>=0){const c=D.countries[i];if(flyTo)view.to=[c.lon,clamp(c.lat,-60,65)];view.tz=2}else view.tz=1;
   retell(from,id);panel();Ribbon.draw();address()}
 function retell(from,id){forget();facts();const k=chapters(true);measure();if(id&&k>=0&&stepTop(k)>=0&&k!=Math.round(goal)){scrollTo({top:stepTop(k),behavior:'instant'});follow()}const to=Math.round(goal);p=goal;if(from)fly(from,to);show(true);scope()}
 function scope(){const c=sel>=0?D.countries[sel]:null;$('#scope').hidden=!c;if(c)$('#scope').innerHTML=`<button data-s="open">${esc(c.name)}</button><button data-s="clear" aria-label="Back to the whole world">×</button>`}
@@ -226,9 +242,10 @@ tag.addEventListener('click',e=>{if(e.target.closest('button'))follow1(-1)});
 document.addEventListener('keydown',e=>{if(e.key!='Escape'||e.target==q)return;if(!$('#time').hidden)dates(false);else if(open)drawer(false);else if(pin>=0)follow1(-1);else if(sel>=0)choose(-1)});
 
 /* ---------- Drawers ---------- */
-let open=false;
-function drawer(on){if(open==on)return;open=on;side.hidden=!on;$('#more').setAttribute('aria-expanded',on);if(on){panel();if(small())side.focus({preventScroll:true})}else if(side.contains(document.activeElement))$('#more').focus();if(!small()&&ready){const from=snapshot();document.body.classList.toggle('open',on);layout();fly(from,Math.round(goal),1)}else document.body.classList.toggle('open',on)}
-$('#more').onclick=()=>drawer(!open);
+let open=false,face='figures';
+const faces=()=>{$('#more').setAttribute('aria-expanded',open&&face=='figures');$('#about').setAttribute('aria-expanded',open&&face=='about');side.setAttribute('aria-label',face=='about'?'About':'Figures')};
+function drawer(on,what='figures'){if(on&&open&&face!=what){face=what;faces();panel();return}if(open==on)return;const back=face=='about'?'#about':'#more';open=on;if(on)face=what;side.hidden=!on;faces();if(on){panel();if(small())side.focus({preventScroll:true})}else if(side.contains(document.activeElement))$(back).focus();if(!small()&&ready){const from=snapshot();document.body.classList.toggle('open',on);layout();fly(from,Math.round(goal),1)}else document.body.classList.toggle('open',on)}
+$('#more').onclick=()=>drawer(!(open&&face=='figures'));$('#about').onclick=()=>drawer(!(open&&face=='about'),'about');
 function dates(on){$('#time').hidden=!on;$('#whenbtn').setAttribute('aria-expanded',on);if(on){Ribbon.draw();$('#presets button')?.focus({preventScroll:true})}else $('#whenbtn').focus({preventScroll:true})}
 $('#whenbtn').onclick=()=>dates($('#time').hidden);$('#timeclose').onclick=()=>dates(false);
 /* ---------- Side panel ---------- */
@@ -241,7 +258,11 @@ const how=()=>{const t=per.tiles.length;return`${t>1?`Added up from ${t} reports
 const top=(l)=>{const id=l.map(i=>Pt.id[i]);if(id.some(x=>nameOf(x)===undefined))loadNames(id).then(()=>panel(true)).catch(()=>{});return l.map(i=>bar(nameOf(Pt.id[i])??'Loading name',usd(Pt.u[i]),Pt.u[i]/Pt.u[l[0]])).join('')};
 function panel(keep){
   if(!D||!open)return;const at=side.scrollTop;draw2();requestAnimationFrame(()=>side.scrollTop=keep===true?at:0)}
-function draw2(){const lens=story;const shut='<button class="shut" id="shut" aria-label="Close">×</button>';body(lens);side.insertAdjacentHTML('afterbegin',shut);$('#shut').onclick=()=>drawer(false)}
+function draw2(){const lens=story;const shut='<button class="shut" id="shut" aria-label="Close">×</button>';face=='about'?about1():body(lens);side.insertAdjacentHTML('afterbegin',shut);$('#shut').onclick=()=>drawer(false)}
+function about1(){const m=META,a=HEALTH.archive;side.innerHTML=`<h3>${esc(Author.name)}</h3><p>${esc(Author.role)}</p>${who()}
+  <h4>About this archive</h4><p>Meta publishes who runs political and issue ads, what they spend and whom they aim at, but only for the latest days. This archive keeps those files: ${num(a.targeting)} on targeting and ${num(a.reports)} on spending so far. The page is updated four times a day.</p>
+  <h4>Get the data</h4>${refs(Author.data)}<h4>Research</h4>${refs(Author.papers.map(p=>[p[1],p[2],p[3]]))}<h4>R packages</h4>${refs(Author.packages)}<h4>Other trackers</h4>${refs(Author.trackers)}
+  <p class="s" style="margin-top:26px">Currently on this page: reports from ${dmy(m.first)} to ${dmy(m.last)}${LIFE?`, and lifetime spending up to ${dmy(LIFE.end)}`:''}. Not affiliated with Meta.</p>`}
 function body(lens){
   if(sel>=0){const c=D.countries[sel],eu=EU.has(c.cc)&&per.to>=EU_STOP,unk=c.nofx&&!c.u;
     side.innerHTML=`<button class="back" id="back">All countries</button><h3>${esc(c.name)}</h3>${c.n?`<div class="fig">${!c.u?'Unknown':usd(c.u)}</div><p class="s">${unk?'Reported in old bolívars, which have no reliable exchange rate.':!c.u?'Every advertiser here spent “100 or less” in local currency, so Meta gives no exact amounts.':`At least, ${per.label}.`} ${num(c.n)} advertisers, ${per.tiles.length>1?'at least ':''}${num(c.ads)} ads.</p>`:`<p class="s">No ad reports for this place ${per.label}.</p>`}
@@ -292,11 +313,15 @@ const words=(from,to)=>{const n=between(from,to)+1;return from==to?`on ${dmy(to)
 let turn=0;
 async function setPeriod(from,to,push=true){
   if(from>to)[from,to]=[to,from];from=from<META.first?META.first:from;to=to>META.last?META.last:to<META.first?META.first:to;if(from>to)from=to;
-  const me=++turn,c=cover(META.reports,from,to),snaps=snapshots(META.targeting,from,to);Ribbon.set(from,to);Ribbon.busy(0,1);
+  const c=cover(META.reports,from,to);
+  if(!c.tiles.length){   // nothing to show: stay where we are, or start with the latest 30 days
+    if(!per)await setPeriod(addDays(META.last,-29),META.last,false);else Ribbon.set(per.from,per.to);
+    dates(true);Ribbon.say(`There are no spending reports for those dates on this page. It covers ${dmy(META.first)} to ${dmy(META.last)}.`);return}
+  const me=++turn,snaps=snapshots(META.targeting,from,to);Ribbon.set(from,to);Ribbon.busy(0,1);
   let done=0;const all=c.tiles.length+snaps.length,tick=x=>{if(me==turn)Ribbon.busy(++done,all);return x};
   try{
     const[rep,tar]=await Promise.all([Promise.all(c.tiles.map(t=>get(`data/r/${t.days}/${t.end}.json.gz`).then(tick))),Promise.all(snaps.map(d=>get(`data/t/${d}.json.gz`).then(tick)))]);
-    if(me!=turn)return;const points=combine(rep,META.pages,PLACES.map(p=>p.cc)),extra=await pageInfo(points.id);if(me!=turn)return;
+    if(me!=turn)return;const points=combine(rep,META.pages,PLACES.map(p=>p.cc)),[extra,l]=await Promise.all([pageInfo(points.id),lifetimes(points.id)]);if(me!=turn)return;points.life=l;
     per={from,to,n:between(from,to)+1,tiles:c.tiles,gaps:c.gaps,snaps,label:words(from,to)};build(points,extra,tar);Ribbon.busy(1,1);Ribbon.done();
     when();if(push)address()
   }catch(e){if(me!=turn)return;console.error(e);Ribbon.busy(1,1);if(per){dates(true);Ribbon.set(per.from,per.to);Ribbon.say(`Could not load that period: ${e.message}. Try again.`)}else throw e}
@@ -350,10 +375,12 @@ async function pageInfo(ids){
   if(!META.info)return null;try{const b=[...new Set(ids.map(i=>Math.floor(i/META.block)))],l=await Promise.all(b.map(k=>get(`data/q/${k}.json.gz`))),q=new Map(b.map((k,j)=>[k,l[j]]));
     const take=(k,none)=>ids.map(i=>q.get(Math.floor(i/META.block))[k][i%META.block]??none);return{f:take('f',-1),b:take('b',-1),r:take('r',-1),p:take('p',0),k:take('k','9'),v:take('v','9')}}catch(e){console.warn('No page info:',e.message);return null}
 }
+// What each of them has spent since the archive began.
+async function lifetimes(ids){if(!META.life||!LIFE)return null;try{const b=[...new Set(ids.map(i=>Math.floor(i/META.block)))],l=new Map(await Promise.all(b.map(async k=>[k,await get(`data/l/${k}.json.gz`)])));return ids.map(i=>l.get(Math.floor(i/META.block))[i%META.block]??-1)}catch(e){console.warn('No lifetime spending:',e.message);return null}}
 (async()=>{
   try{
     history.scrollRestoration='manual';if(gl){dots=prog(VS,FS);ink=prog(LV,LF);vao=gl.createVertexArray();load('land.json').then(l=>{engrave(l);dirty=true})}
-    let u;[META,HEALTH,PLACES,PEOPLE,MONTHS]=await Promise.all([load('data/meta.json'),load('data/health.json.gz'),load('places.json'),load('people.json').catch(()=>null),load('data/m.json.gz').catch(()=>null)]);
+    let u;[META,HEALTH,PLACES,PEOPLE,MONTHS,LIFE,ADS,REPOS]=await Promise.all([load('data/meta.json'),load('data/health.json.gz'),load('places.json'),load('people.json').catch(()=>null),...['m','l','a','repos'].map(f=>load(`data/${f}.json.gz`).catch(()=>null))]);
     story=Math.max(0,NAMES.indexOf(location.hash.slice(1)));mark();
     META.reports=META.reports.filter(r=>r.end);META.last=META.reports.filter(r=>r.days=='30').map(r=>r.end).sort().pop();
     META.first=META.reports.map(r=>addDays(r.end,1-r.days)).sort()[0];META.targeting??=[];
@@ -361,7 +388,7 @@ async function pageInfo(ids){
     const years=[];for(let y=+META.first.slice(0,4);y<=+META.last.slice(0,4);y++)years.push(y);
     Ribbon.init({first:META.first,last:META.last,change:setPeriod,years:Promise.all(years.map(y=>get(`data/d/${y}.json.gz`).catch(()=>null))),country:()=>sel>=0?D.countries[sel]:null});paint();
     u=new URLSearchParams(location.search);const ok=x=>/^\d{4}-\d\d-\d\d$/.test(x||'')&&!isNaN(Date.parse(x)),n=clamp(+u.get('days')||30,1,3650);sel=PLACES.findIndex(c=>c.cc==u.get('country')?.toUpperCase());
-    await Promise.race([document.fonts?.load('600 13px "Schibsted Grotesk"'),new Promise(r=>setTimeout(r,900))]).catch(()=>{});   // label widths decide where the clusters fit
+    await Promise.race([Promise.all(['600 13px "Schibsted Grotesk"','600 100px "Bodoni Moda"'].map(f=>document.fonts?.load(f))),new Promise(r=>setTimeout(r,900))]).catch(()=>{});   // label widths decide where the clusters fit
     await setPeriod(ok(u.get('from'))&&ok(u.get('to'))?u.get('from'):addDays(META.last,1-n),ok(u.get('from'))&&ok(u.get('to'))?u.get('to'):META.last,false);
     requestAnimationFrame(frame);let size0=[W,H];new ResizeObserver(()=>{const b=stage.getBoundingClientRect();if(Math.abs(b.width-size0[0])>1||Math.abs(b.height-size0[1])>1){size0=[b.width,b.height];layout()}}).observe(stage);
     document.fonts?.ready.then(()=>{for(const e of labels.children)e._w=undefined;measure()});

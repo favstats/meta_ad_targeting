@@ -1,7 +1,8 @@
 # Run from the repository root: Rscript tests/test_world_data.R
 # Everything here works on small made-up files; nothing is downloaded.
 source("scripts/build_world_data.R")
-same <- function(a, b) stopifnot(isTRUE(all.equal(a, b, check.attributes = FALSE)))
+plain <- function(x) if (inherits(x, "AsIs")) unclass(x) else x
+same <- function(a, b) stopifnot(isTRUE(all.equal(plain(a), plain(b), check.attributes = FALSE)))
 dir <- tempfile(); dir.create(dir)
 rates_on <- function(date) c(usd = 1, eur = 0.5, vef = 9e7)
 
@@ -111,4 +112,33 @@ t <- read_targeting(c(US = f), data.table(cc = "US", pid = as.character(1:5), id
 g <- t$groups[order(id)]
 same(g$s, c(1L, 2L, 0L, 3L)); same(g$l, c(3L, 2L, 1L, 0L)); same(g$o, c(1L, 2L, 0L, 9L)); same(g$x, c(1L, 2L, 0L, 0L))
 same(t$cloud, "Cats"); same(g$h, c(0L, 0L, -1L, -1L)); same(t$zips, list(id = 0L, n = 2L))
+
+# Lifelong reports: rows of one page are added up, small amounts stay small, old bolivars stay unknown.
+life <- function(cc, col, id, amount, end = "2026-12-18") { f <- report(cc, col, id, amount, end = end); f }
+lf <- c(life("US", "amount_spent_usd", c("1", "1", "2", "3"), c("900000", "200000", "\u2264100", "5000")), life("DE", "amount_spent_eur", c("1", "8"), c("200", "\u2264100"), end = "2026-11-30"),
+        life("VE", "amount_spent_vef", "9", "5000000"))
+l <- read_lifelong(lf, "2026-12-19")
+same(l[order(cc, pid)]$usd, c(400, 0, 1100000, 0, 5000, NA)); same(l[order(cc, pid)]$small, c(FALSE, TRUE, FALSE, TRUE, FALSE, FALSE))
+known <- data.table(cc = c("US", "US", "VE", "FR"), pid = c("2", "1", "9", "1"), name = "x", id = 0:3)
+same(pack_life(known, l), c(0, 1100000, -1, -1))
+z <- life_summary(l, known)
+same(z$world$n, 5); same(z$world$u, 1105400)                 # page 1 advertises in two countries and counts once
+same(z$world$bins$n, c(2, 0, 1, 0, 0, 1)); same(z$world$bins$u, c(0, 0, 5000, 0, 0, 1100400))   # Venezuela is in no bin
+same(z$countries$DE$n, 2); same(z$countries$DE$u, 400); same(z$countries$DE$end, "2026-11-30")
+same(z$world$top$u[1], 1100400); same(unlist(z$world$top$ids[[1]]), c(1, 3)); stopifnot(length(z$world$top$ids[[2]]) == 0)
+same(z$countries$US$top$u, c(1100000, 5000))
+
+# Sample ads: the newest one of each page, without anything that identifies a person.
+ads <- data.frame(page_id = c("1", "1", "2", "3", "4"), tstamp = c("2025-05-01", "2026-12-01", "2025-05-01", "2025-05-01", "2025-05-01"), startDate = c("1600498800", "1664694000", "1600066800", "null", "1598079600"),
+  snapshot_cta_type = c("SHOP_NOW", "WHATSAPP_MESSAGE", "null", NA, "DONATE_NOW"), snapshot_display_format = c("image", "video", "multi_images", NA, "dco"),
+  publisherPlatform = c("facebook", '[["facebook","instagram"]]', "instagram", NA, 'c("facebook", "messenger")'), fevInfo_phone = "secret")
+f <- file.path(dir, "BR.parquet"); arrow::write_parquet(ads, f)
+a <- read_ads(f)
+same(a$n, 3); same(a$button, c(1, 0, 0, 0, 1, 0, 0, 0, 1, 0)); same(a$format, c(1, 1, 0, 1, 0, 0)); same(a$app, c(1, 1, 1)); same(a$years, c(`2020` = 2, `2022` = 1))
+stopifnot(!grepl("secret", toJSON(a)))
+
+# What is on the shelves, per kind of file.
+sh <- shelves(data.frame(dataset = c("reports", "reports", "targeting"), window = c("lifelong", "lifelong", "last_7_days"), dated_asset_count = c(3, 4, 5)))
+same(sh[["reports lifelong"]], 7); same(sh[["targeting last_7_days"]], 5)
+
 cat("All tests passed\n")

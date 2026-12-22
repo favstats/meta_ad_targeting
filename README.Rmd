@@ -25,11 +25,12 @@ If `metatargetr` has been helpful to you, consider [supporting the project](http
 ## Dashboards
 
 - [World dashboard](https://favstats.github.io/meta_ad_targeting/world/):
-  four stories told while you scroll, about spending, advertisers, targeting
-  and the pipeline itself. One dot is one advertiser in one country, and it
-  flies from scene to scene. The text is written from the data, for any period
-  and any country you pick. Add `?from=2026-11-01&to=2026-11-30`, `?days=90`
-  or `?country=BR` to the address to link to a view.
+  six stories told while you scroll, about spending, advertisers, targeting,
+  the pipeline, all money spent since 2018 and the person behind it. One dot
+  is one advertiser in one country, and it flies from scene to scene. The
+  text is written from the data, for any period and any country you pick. Add
+  `?from=2026-11-01&to=2026-11-30`, `?days=90` or `?country=BR` to the
+  address to link to a view.
 - [Coverage](https://favstats.github.io/meta_ad_targeting/): which files
   the archive holds.
 
@@ -38,6 +39,19 @@ prepares its data with `scripts/build_world_data.R` and publishes both.
 Followers, page age, old names and page types come from the `PageInfo` and
 `MetaPageInfos` releases and cover only part of the advertisers; the page says
 how many.
+
+## Author
+
+[Fabio Votta](https://favstats.eu/) is a postdoctoral researcher in political
+communication at the University of Amsterdam (ASCoR). He studies political
+microtargeting and digital campaigns.
+
+[GitHub](https://github.com/favstats) |
+[Bluesky](https://bsky.app/profile/favstats.eu) |
+[Google Scholar](https://scholar.google.com/citations?user=ZAGacR0AAAAJ) |
+[LinkedIn](https://www.linkedin.com/in/dr-fabio-votta-81a862131) |
+[X](https://x.com/favstats) |
+[ORCID](https://orcid.org/0000-0002-3143-5942)
 
 ---
 
